@@ -1,4 +1,4 @@
-const CACHE = 'scf-v917';
+const CACHE = 'scf-v925';
 const ASSETS = [
   './',
   './index.html',
@@ -7,19 +7,23 @@ const ASSETS = [
   './vendor/supabase.min.js?v=358',
   './vendor/react.production.min.js?v=358',
   './vendor/react-dom.production.min.js?v=358',
-  './styles.css?v=911',
+  './styles.css?v=925',
   './runtime.js?v=910',
-  './storage.js?v=916',
+  './storage.js?v=925',
   './android-print.js?v=860',
   './print-agent.js?v=860',
   './print-lan.js?v=860',
   './driver-print-history.js?v=908',
+  './attendance-requests.js?v=925',
+  './attendance-today.js?v=923',
+  './work-schedule.js?v=923',
+  './attendance-closing.js?v=925',
   './work-rules.js?v=916',
-  './helpers.js?v=775',
+  './helpers.js?v=920',
   './warehouse-orders.js?v=903',
   './defaults.js?v=602',
   './auth.js',
-  './server-auth.js?v=910',
+  './server-auth.js?v=920',
   './templates.js?v=860',
   './ui-common.js?v=860',
   './invoice-orientation.js?v=737',
@@ -30,7 +34,7 @@ const ASSETS = [
   './catalogs.js?v=871',
   './production-shifts.js?v=860',
   './organization.js?v=568',
-  './notifications.js?v=663',
+  './notifications.js?v=924',
   './user-guide.js?v=645',
   './attp-audit.js?v=860',
   './attp-documents.js?v=860',
@@ -40,7 +44,7 @@ const ASSETS = [
   './navigation-reports.js?v=917',
   './order-detail.js?v=874',
   './delivery-shifts.js?v=455',
-  './auth-workforce.js?v=551',
+  './auth-workforce.js?v=925',
   './quotations.js',
   './finance.js?v=702',
   './accounting-mobile.js?v=860',
@@ -48,7 +52,7 @@ const ASSETS = [
   './delivery-fast-entry.js?v=751',
   './delivery-catalog-edit.js?v=733',
   './qrcode.min.js?v=357',
-  './import-tools.js?v=914',
+  './import-tools.js?v=925',
   './trips.js?v=916',
   './order-labels.js?v=860',
   './accounting-print.js?v=860',
@@ -62,14 +66,15 @@ const ASSETS = [
   './production-closing-domain.js?v=644',
   './production-closing.js?v=593',
   './summary-cache.js?v=887',
-  './production-alerts.js?v=663',
+  './production-alerts.js?v=924',
+  './attendance-reminders.js?v=924',
   './production.js?v=904',
   './production-recipes.js?v=590',
   './production-assignments.js?v=644',
-  './permissions.js?v=915',
+  './permissions.js?v=925',
   './split-view.js?v=904',
-  './permission-settings.js?v=899',
-  './app.js?v=917',
+  './permission-settings.js?v=925',
+  './app.js?v=925',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
@@ -82,7 +87,7 @@ const ASSETS = [
 // thật sự cần tới; tránh tải lặp toàn bộ ứng dụng và ba bản font ngay lần mở đầu.
 const PRECACHE_ASSETS = [
   './index.html',
-  './styles.css?v=911',
+  './styles.css?v=925',
   './vendor/tabler-icons.min.css?v=394'
 ];
 
@@ -158,6 +163,20 @@ self.addEventListener('message',event=>{
 self.addEventListener('push',event=>{
  event.waitUntil((async()=>{
   let data;try{data=event.data?.json();}catch{return;}
+  if(data?.type==='scf-attendance-reminder'&&data.eventId&&data.employeeId){
+   await scfPushOwnerWrite;
+   const owner=await (await (await caches.open(SCF_PUSH_STATE)).match(scfPushOwnerKey))?.text();
+   if(owner!==String(data.employeeId))return;
+   const page=['attendance','attendance_today'].includes(data.page)?data.page:'attendance';
+   await self.registration.showNotification('SCFOOD · '+String(data.title||'Nhắc chấm công').slice(0,80),{
+    body:String(data.body||'Mở SCFOOD để chấm công.').slice(0,250),icon:new URL('./icon-192.png',self.registration.scope).href,
+    badge:new URL('./icon-192.png',self.registration.scope).href,tag:'scf-attendance-'+String(data.eventId),renotify:false,
+    data:{type:'scf-attendance-reminder',eventId:String(data.eventId),employeeId:owner,page}
+   });
+   const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+   windows.forEach(client=>client.postMessage({type:'scf-attendance-reminder-new'}));
+   return;
+  }
   if(data?.type!=='scf-production-change'||!data.eventId||!data.employeeId)return;
   await scfPushOwnerWrite;
   const owner=await (await (await caches.open(SCF_PUSH_STATE)).match(scfPushOwnerKey))?.text();
@@ -168,6 +187,18 @@ self.addEventListener('push',event=>{
    badge:new URL('./icon-192.png',self.registration.scope).href,tag:'scf-production-'+String(data.eventId),
    data:{type:'scf-production-change',eventId:String(data.eventId),employeeId:owner}
   });
+ })());
+});
+self.addEventListener('notificationclick',event=>{
+ const data=event.notification.data;if(data?.type!=='scf-attendance-reminder')return;
+ event.notification.close();event.waitUntil((async()=>{
+  await scfPushOwnerWrite;
+  const owner=await (await (await caches.open(SCF_PUSH_STATE)).match(scfPushOwnerKey))?.text();if(owner!==data.employeeId)return;
+  const target=new URL('./',self.registration.scope);target.searchParams.set('scfAttendanceReminder',data.page||'attendance');
+  const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+  const client=windows.find(c=>new URL(c.url).origin===target.origin&&new URL(c.url).pathname.startsWith(new URL(self.registration.scope).pathname));
+  if(client){await client.focus();client.postMessage({type:'scf-attendance-reminder-open',page:data.page||'attendance'});}
+  else await self.clients.openWindow(target.href);
  })());
 });
 self.addEventListener('notificationclick',event=>{

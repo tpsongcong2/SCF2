@@ -198,6 +198,20 @@ async function serverLoadEmployees(){
   window.__SCF_CURRENT_EMPLOYEE=data.currentEmployee||null;
   return data.employees;
 }
+// V918: Admin xóa ảnh khuôn mặt đăng ký (cần scf-auth V918).
+async function serverClearEmployeeFace(employeeId){
+  if(!SCF_SERVER_AUTH_ENABLED||!sb)throw new Error('Chưa kết nối được máy chủ xác thực.');
+  const{data,error}=await invokeScfAuth({body:{action:'clear_employee_face',employeeId:String(employeeId||'')}},20000);
+  if(error||!data?.ok){const message=await serverFunctionErrorMessage(error,data,'Chưa xóa được ảnh khuôn mặt. Cần dán bản scf-auth V918.');throw new Error(/^Yêu cầu không hợp lệ\.?$/.test(String(message||'').trim())?'Máy chủ chưa có chức năng xóa ảnh khuôn mặt. Cần dán bản scf-auth V918.':message);}
+  return data.employee||null;
+}
+// V920: Admin lưu mẫu khuôn mặt (thay mẫu chính / thêm mẫu phụ / xóa mẫu phụ) — cần scf-auth V920.
+async function serverSaveEmployeeFace(employeeId,mode,payload={}){
+  if(!SCF_SERVER_AUTH_ENABLED||!sb)throw new Error('Chưa kết nối được máy chủ xác thực.');
+  const{data,error}=await invokeScfAuth({body:{action:'save_employee_face',employeeId:String(employeeId||''),mode,...payload}},30000);
+  if(error||!data?.ok){const message=await serverFunctionErrorMessage(error,data,'Chưa lưu được mẫu khuôn mặt. Cần dán bản scf-auth V920.');throw new Error(/^Yêu cầu không hợp lệ\.?$/.test(String(message||'').trim())?'Máy chủ chưa có chức năng lưu mẫu khuôn mặt mới. Cần dán bản scf-auth V920.':message);}
+  return data.employee||null;
+}
 async function serverRegisterOwnFace(faceTemplate){
   if(!sb)throw new Error('Chưa kết nối được máy chủ nhân viên.');
   const{data,error}=await invokeScfAuth({body:{action:'register_own_face',faceTemplate}},20000);

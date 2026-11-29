@@ -140,13 +140,20 @@ const vnDateFromISO=s=>{if(!s)return'—';const p=String(s).split('-');return p.
 function haversine(a,b,c,d){const R=6371000,rad=x=>x*Math.PI/180;const x=rad(c-a),y=rad(d-b);const q=Math.sin(x/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(y/2)**2;return Math.round(R*2*Math.atan2(Math.sqrt(q),Math.sqrt(1-q)));}
 function gpsStatus(pos,settings){if(!pos)return {ok:false,label:'Chưa có GPS',distance:null};const dist=haversine(settings.lat,settings.lon,pos.lat,pos.lon);return {ok:dist<=settings.radius,label:dist<=settings.radius?'Trong khu vực':'Ngoài khu vực',distance:dist};}
 function faceScore(a,b){if(!a||!b||!a.length||!b.length)return 0;let diff=0;for(let i=0;i<Math.min(a.length,b.length);i++)diff+=Math.abs(a[i]-b[i]);return Math.max(0,Math.round(100-(diff/Math.min(a.length,b.length))*1.8));}
+// V920: mẫu chính + các mẫu phụ (faceTemplate.samples) của một nhân viên.
+function scfFaceTemplateDescriptors(template){
+  const list=[];
+  if(template?.descriptor?.length>=128)list.push(template.descriptor);
+  for(const sample of Array.isArray(template?.samples)?template.samples:[])if(sample?.descriptor?.length>=128)list.push(sample.descriptor);
+  return list;
+}
 function faceMatchResult(capture,template){
   const current=capture&&capture.faceDescriptor;
-  const saved=template&&template.descriptor;
-  if(current&&saved&&current.length>=128&&saved.length>=128){
-    let sum=0;const len=Math.min(current.length,saved.length);
-    for(let i=0;i<len;i++){const d=Number(current[i]||0)-Number(saved[i]||0);sum+=d*d;}
-    const distance=Math.sqrt(sum);
+  const saved=scfFaceTemplateDescriptors(template);
+  if(current&&current.length>=128&&saved.length){
+    // V920: so với mẫu gần nhất trong các mẫu của nhân viên.
+    let distance=Infinity;
+    for(const descriptor of saved){let sum=0;for(let i=0;i<128;i++){const d=Number(current[i]||0)-Number(descriptor[i]||0);sum+=d*d;}distance=Math.min(distance,Math.sqrt(sum));}
     return {score:Math.max(0,Math.min(100,Math.round(100-distance*60))),ok:distance<=0.58,distance,method:'ai'};
   }
   const score=faceScore(capture&&capture.faceHash,template&&template.hash);

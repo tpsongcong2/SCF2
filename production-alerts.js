@@ -35,22 +35,27 @@ async function scfDetachProductionPush(){
   const sub=await reg.pushManager?.getSubscription();if(sub)await sub.unsubscribe();
  }catch{}
 }
-function useProductionPushIdentity(user,onOpen){
+function useProductionPushIdentity(user,onOpen,onOpenPage){
  const openRef=useRef(onOpen);openRef.current=onOpen;
+ const openPageRef=useRef(onOpenPage);openPageRef.current=onOpenPage;
+ const safePage=page=>['attendance','attendance_today'].includes(page)?page:'attendance';
  const allowed=!!user&&user.active!==false&&user.disabled!==true;
  useEffect(()=>{
   if(!('serviceWorker' in navigator))return;
   let active=true,registration;const epoch=++scfProductionPushIdentityEpoch;
   const restore=async()=>{try{registration=await navigator.serviceWorker.getRegistration();if(!registration||!active||epoch!==scfProductionPushIdentityEpoch)return;scfProductionPushBind(registration,'');if(!allowed)return;try{if(localStorage.getItem('scf_production_push_disabled_'+user.id)==='1')return;}catch{}const sub=await registration.pushManager?.getSubscription();if(!sub)return;const status=await scfProductionPushRequest('status',{endpoint:sub.endpoint});if(active&&epoch===scfProductionPushIdentityEpoch&&status.enabled)scfProductionPushBind(registration,user.id);}catch{}};
   restore();
-  const receive=event=>{if(event.data?.type==='scf-production-push-open'&&allowed)openRef.current?.();};
+  const receive=event=>{if(event.data?.type==='scf-production-push-open'&&allowed)openRef.current?.();
+   if(event.data?.type==='scf-attendance-reminder-open'&&allowed){window.dispatchEvent(new Event('scf-attendance-reminder-refresh'));openPageRef.current?.(safePage(event.data.page));}
+   if(event.data?.type==='scf-attendance-reminder-new'&&allowed)window.dispatchEvent(new Event('scf-attendance-reminder-refresh'));};
   navigator.serviceWorker.addEventListener('message',receive);
   const url=new URL(location.href);if(allowed&&url.searchParams.has('scfProductionAlert')){url.searchParams.delete('scfProductionAlert');history.replaceState(null,'',url);openRef.current?.();}
+  if(allowed&&url.searchParams.has('scfAttendanceReminder')){const page=safePage(url.searchParams.get('scfAttendanceReminder'));url.searchParams.delete('scfAttendanceReminder');history.replaceState(null,'',url);openPageRef.current?.(page);}
   return()=>{active=false;scfProductionPushBind(registration,'');navigator.serviceWorker.removeEventListener('message',receive);};
  },[user?.id,allowed]);
 }
-function ProductionPushIdentity({currentUser,onOpen}){
- useProductionPushIdentity(currentUser,onOpen);
+function ProductionPushIdentity({currentUser,onOpen,onOpenPage}){
+ useProductionPushIdentity(currentUser,onOpen,onOpenPage);
  // Permission is requested only from the notification settings button.
  return null;
 }

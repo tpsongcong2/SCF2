@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V917';
+const SCF_BUILD_VERSION='V925';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -11,7 +11,7 @@ const PTITLES = {
   attp_daily:'Tài liệu ATTP · Nhật ký hàng ngày',
   attp_legal:'Tài liệu ATTP · Tài liệu pháp lý',
   garages:'Gara ô tô',
-  welcome:'Thời tiết', company:'Giới thiệu công ty', appearance:'Cài đặt giao diện', printtemplates:'Mẫu in Excel & mapping biến', employees:'Nhân viên', personnel:'Thông tin nhân sự', permission_settings:'Cài đặt phân quyền', attendance:'Chấm công', attendance_settings:'Cài đặt chấm công', attendance_report:'Báo cáo chấm công', advances:'Ứng lương', rewards:'Thưởng phạt', employee_errors:'Ghi lỗi nhân viên', employee_uniforms:'Cấp đồng phục nhân viên', leaves:'Xin phép nghỉ', prodshifts:'Cài đặt ca SX + ca GH tự động', deliveryrules:'Quy định giao hàng',
+  welcome:'Thời tiết', company:'Giới thiệu công ty', appearance:'Cài đặt giao diện', printtemplates:'Mẫu in Excel & mapping biến', employees:'Nhân viên', personnel:'Thông tin nhân sự', permission_settings:'Cài đặt phân quyền', attendance:'Chấm công', attendance_settings:'Cài đặt chấm công', attendance_report:'Báo cáo chấm công',attendance_today:'Tình hình chấm công hôm nay',work_schedule:'Lịch ca',attendance_closing:'Chốt bảng công', advances:'Ứng lương', rewards:'Thưởng phạt', employee_errors:'Ghi lỗi nhân viên', employee_uniforms:'Cấp đồng phục nhân viên', leaves:'Xin phép nghỉ', prodshifts:'Cài đặt ca SX + ca GH tự động', deliveryrules:'Quy định giao hàng',
   backup:'Backup dữ liệu', materials:'Nguyên vật liệu', assets:'Danh mục tài sản', products:'Sản phẩm', depts:'Bộ phận',
   customers:'Khách hàng', workcats:'Danh mục công việc', tasks:'Giao việc', notifications:'Thông báo', userguide:'HDSD SCFOOD', shifts:'Ca giao hàng',
   workreport_vp:'Công kế toán', workreport_sx:'Công sản xuất', workreport_lx:'Công lái xe', workreport_total:'Tổng công', workrules:'Quy tắc chấm công',
@@ -33,7 +33,7 @@ const SCF_PAGE_DATA={
   welcome:['company_news','internal_messages'], company:['company'], appearance:[],
   printtemplates:['print_template_settings','products','customers'],
   personnel:['depts'],employees:['depts','permission_profiles'], permission_settings:['permission_profiles'],
-  attendance:['attendance'],attendance_settings:['attendance'],attendance_report:['attendance'],workreport_total:['attendance'],
+  attendance:['attendance','attendance_requests','work_schedules','attendance_closings'],attendance_settings:['attendance','work_schedules'],attendance_report:['attendance','attendance_requests','attendance_closings'],attendance_today:['attendance','leaves','attendance_requests','work_schedules'],work_schedule:['work_schedules'],attendance_closing:['attendance','attendance_requests','attendance_closings','work_schedules'],workreport_total:['attendance','attendance_requests','attendance_closings'],
   advances:['advances'],rewards:['rewards'],employee_errors:['employee_errors'],employee_uniforms:['employee_uniforms'],leaves:['leaves'],
   materials:['materials','purchases'],assets:['assets'],garages:['garages'],
   products:['products','prodcats'],depts:['depts','workcats'],workcats:['workcats','depts'],
@@ -266,8 +266,10 @@ function scfLoadOptionalScript(name,url,failMessage='Chưa tải được công 
 }
 // V868: các tệp chỉ dùng cho một số trang được nạp khi mở trang đó (không nạp lúc khởi động) để mở app nhanh hơn.
 // Sửa một tệp dưới đây thì tăng ?v= tại đây (không còn trong index.html; sw.js vẫn lưu sẵn để dùng khi mất mạng).
-const SCF_LAZY_SCRIPT_FILES={'work-rules.js':['WorkRulesTab','./work-rules.js?v=916'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=917'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=874'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=663'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
-const SCF_LAZY_PAGE_SCRIPTS={workrules:['work-rules.js'],driverprintlog:['driver-print-history.js'],attp_audit:['attp-audit.js','attp-documents.js'],attp_claims:['attp-audit.js','attp-documents.js'],attp_process:['attp-audit.js','attp-documents.js'],attp_standards:['attp-audit.js','attp-documents.js'],attp_daily:['attp-audit.js','attp-documents.js'],attp_legal:['attp-audit.js','attp-documents.js'],personnel:['personnel.js'],depts:['organization.js'],customers:['organization.js'],areas:['organization.js'],workcats:['organization.js'],tasks:['organization.js'],notifications:['notifications.js'],userguide:['user-guide.js'],nccs:['navigation-reports.js'],nccgoods:['navigation-reports.js'],purchaseorders:['navigation-reports.js'],purchasegoods:['navigation-reports.js'],fuelpurchases:['navigation-reports.js'],fuelreport:['navigation-reports.js'],purchasereport:['navigation-reports.js'],maintreport:['navigation-reports.js'],materialusage:['navigation-reports.js'],powderdebtreport:['navigation-reports.js'],orderdetail:['order-detail.js'],salesreport:['navigation-reports.js'],marketsales:['navigation-reports.js'],invoicereport:['navigation-reports.js'],prodreport:['production-closing.js'],prodbom:['production-recipes.js'],prodsummary:['production-closing.js'],syncreport:['navigation-reports.js'],dbusage:['navigation-reports.js'],split:['navigation-reports.js','production-closing.js']};
+// V921: đơn giải trình tải ngầm khi mở trang chấm công (trang hiện ngay, không chờ).
+const SCF_ATTENDANCE_REQUESTS_SCRIPT='./attendance-requests.js?v=925';
+const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=916'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=917'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=874'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
+const SCF_LAZY_PAGE_SCRIPTS={attendance_closing:['attendance-closing.js'],work_schedule:['work-schedule.js'],attendance_today:['attendance-today.js'],workrules:['work-rules.js'],driverprintlog:['driver-print-history.js'],attp_audit:['attp-audit.js','attp-documents.js'],attp_claims:['attp-audit.js','attp-documents.js'],attp_process:['attp-audit.js','attp-documents.js'],attp_standards:['attp-audit.js','attp-documents.js'],attp_daily:['attp-audit.js','attp-documents.js'],attp_legal:['attp-audit.js','attp-documents.js'],personnel:['personnel.js'],depts:['organization.js'],customers:['organization.js'],areas:['organization.js'],workcats:['organization.js'],tasks:['organization.js'],notifications:['notifications.js'],userguide:['user-guide.js'],nccs:['navigation-reports.js'],nccgoods:['navigation-reports.js'],purchaseorders:['navigation-reports.js'],purchasegoods:['navigation-reports.js'],fuelpurchases:['navigation-reports.js'],fuelreport:['navigation-reports.js'],purchasereport:['navigation-reports.js'],maintreport:['navigation-reports.js'],materialusage:['navigation-reports.js'],powderdebtreport:['navigation-reports.js'],orderdetail:['order-detail.js'],salesreport:['navigation-reports.js'],marketsales:['navigation-reports.js'],invoicereport:['navigation-reports.js'],prodreport:['production-closing.js'],prodbom:['production-recipes.js'],prodsummary:['production-closing.js'],syncreport:['navigation-reports.js'],dbusage:['navigation-reports.js'],split:['navigation-reports.js','production-closing.js']};
 async function scfLoadPageScripts(page){
   // Nạp tuần tự theo thứ tự cũ trong index.html (attp-audit trước attp-documents).
   for(const file of SCF_LAZY_PAGE_SCRIPTS[page]||[]){
@@ -292,7 +294,7 @@ const SCF_PAGE_COMPONENTS={
   attp_audit:'ATTPDocumentsTab',attp_claims:'ATTPDocumentsTab',attp_process:'ATTPDocumentsTab',attp_standards:'ATTPDocumentsTab',attp_daily:'ATTPDocumentsTab',attp_legal:'ATTPDocumentsTab',
   'mobile-home':'MobileRestrictedHome',welcome:'WelcomePage',company:'CompanySettings',appearance:'AppearanceSettingsTab',printtemplates:'PrintTemplateSettingsTab',
   personnel:'PersonnelInformationTab PersonnelProfileForm',employees:'EmployeeTab EmpForm CpwModal',permission_settings:'PermissionSettingsTab',
-  attendance:'AttendanceTab',attendance_settings:'AttendanceTab',attendance_report:'AttendanceTab',workreport_total:'AttendanceTab',
+  attendance:'AttendanceTab',attendance_settings:'AttendanceTab',attendance_report:'AttendanceTab',attendance_today:'AttendanceTodayTab',work_schedule:'WorkScheduleTab',attendance_closing:'AttendanceClosingTab',workreport_total:'AttendanceTab',
   advances:'MoneyTab',rewards:'MoneyTab',employee_errors:'EmployeeErrorsTab',employee_uniforms:'EmployeeUniformsTab',leaves:'LeaveTab',
   backup:'BackupTab',materials:'MaterialsTab',assets:'AssetsTab',garages:'GaragesTab',depts:'DeptsTab',products:'ProductsTab',customers:'CustomersTab',areas:'AreasTab',
   prodshifts:'ProdShiftsTab',deliveryrules:'DeliveryRulesTab',deliverysequence:'DeliverySequenceSettingsTab',workcats:'WorkCatsTab',tasks:'TasksTab',
@@ -335,7 +337,7 @@ const PICONS = {
   attp_legal:'ti-file-certificate',
   garages:'ti-building-store',
   purchase:'ti-shopping-cart', tasks:'ti-clipboard-check', notifications:'ti-bell', userguide:'ti-book-2', prodsummary:'ti-clipboard-list',
-  prodreport:'ti-report-analytics',prodbom:'ti-adjustments',prodorders:'ti-building-factory', stock:'ti-package', attendance:'ti-face-id', attendance_settings:'ti-settings', attendance_report:'ti-report-analytics', advances:'ti-cash-banknote', rewards:'ti-scale', employee_errors:'ti-alert-triangle', employee_uniforms:'ti-shirt', personnel:'ti-id-badge',permission_settings:'ti-shield-lock', leaves:'ti-calendar-minus', assets:'ti-building-warehouse', appearance:'ti-typography', printtemplates:'ti-file-spreadsheet',
+  prodreport:'ti-report-analytics',prodbom:'ti-adjustments',prodorders:'ti-building-factory', stock:'ti-package', attendance:'ti-face-id', attendance_settings:'ti-settings', attendance_report:'ti-report-analytics', attendance_today:'ti-calendar-stats', work_schedule:'ti-calendar-time', attendance_closing:'ti-lock-check', advances:'ti-cash-banknote', rewards:'ti-scale', employee_errors:'ti-alert-triangle', employee_uniforms:'ti-shirt', personnel:'ti-id-badge',permission_settings:'ti-shield-lock', leaves:'ti-calendar-minus', assets:'ti-building-warehouse', appearance:'ti-typography', printtemplates:'ti-file-spreadsheet',
   workreport_vp:'ti-building', workreport_sx:'ti-building-factory', workreport_lx:'ti-steering-wheel', workreport_total:'ti-report-analytics', workrules:'ti-gavel',
   process_accounting:'ti-file-invoice', process_bun:'ti-tools-kitchen-2', process_pho:'ti-bowl', process_banhcuon:'ti-cookie',
   marketsales:'ti-report-money', invoicereport:'ti-file-alert', powdersales:'ti-bowl', intem:'ti-printer', deliverysequence:'ti-list-numbers',
@@ -546,6 +548,9 @@ function App(){
   const[employeeErrors,_see]=useState([]);
   const[employeeUniforms,_seu]=useState([]);
   const[leaves,_slv]=useState([]);
+  const[attendanceRequests,_sareq]=useState([]);
+  const[workSchedules,_swsch]=useState([]);
+  const[attendanceClosings,_sacl]=useState([]);
   const[uiSettings,_sui]=useState(DEF_UI_SETTINGS);
   const[printTemplateSettings,_spt]=useState(DEF_PRINT_TEMPLATE_SETTINGS);
   const[financeEntries,_sfe]=useState([]);
@@ -632,6 +637,9 @@ function App(){
   const setEmployeeErrors=mkSet('scf_employee_errors',_see);
   const setEmployeeUniforms=mkSet('scf_employee_uniforms',_seu);
   const setLeaves=mkSet('scf_leaves',_slv);
+  const setAttendanceRequests=mkSet('scf_attendance_requests',_sareq);
+  const setWorkSchedules=mkSet('scf_work_schedules',_swsch);
+  const setAttendanceClosings=mkSet('scf_attendance_closings',_sacl);
   const setUiSettings=mkSet('scf_ui_settings',_sui);
   const setPrintTemplateSettings=mkSet('scf_print_template_settings',_spt);
   const setFinanceEntries=mkSet('scf_finance_entries',_sfe);
@@ -735,7 +743,7 @@ function App(){
     tasks:[[],_stasks],nccs:[[],_sncc],ncc_goods:[[],_snccg],purchases:[[],_spu],goods_purchases:[[],_spg],
     fuelpurchases:[[],_sfp],material_month_openings:[[],_smo],quotes:[[],_sq],
     orders:[[],_so,normalizeOrdersForStorage],trips:[[],_st],prodorders:[[],_spo],stock:[[],_sstk],
-    attendance:[[],_sa],advances:[[],_sadv],rewards:[[],_srw],employee_errors:[[],_see],employee_uniforms:[[],_seu],leaves:[[],_slv],
+    attendance:[[],_sa],advances:[[],_sadv],rewards:[[],_srw],employee_errors:[[],_see],employee_uniforms:[[],_seu],leaves:[[],_slv],attendance_requests:[[],_sareq],work_schedules:[[],_swsch],attendance_closings:[[],_sacl],
     production_recipes:[[],_srecipes],print_template_settings:[DEF_PRINT_TEMPLATE_SETTINGS,_spt,normalizePrintTemplateSettings],prod_actuals:[{},_spa],
     shifts:[[],_ssh],prod_shifts:[[],_sps],prod_shift_rules:[[],_spr],
     finance_entries:[[],_sfe],finance_debts:[[],_sfd],finance_openings:[[],_sfo],
@@ -1096,7 +1104,9 @@ function App(){
       try{new Notification(n.title||'SCF - Thông báo',{body:n.message||'',icon:'./icon-192.png',tag:n.id,silent:true});}catch{}
     });
   },[notifications,cu?.id,loading]);
-  const unreadNotificationCount=cu?(notifications||[]).filter(n=>String(n.recipientId||'')===String(cu.id)&&!n.readAt).length:0;
+  // V924: nhắc chấm công từ máy chủ, gộp vào mục Thông báo.
+  const attendanceReminders=typeof useAttendanceReminders==='function'?useAttendanceReminders(loading?null:cu):{items:[],unread:0,markRead(){},refresh(){}};
+  const unreadNotificationCount=cu?(notifications||[]).filter(n=>String(n.recipientId||'')===String(cu.id)&&!n.readAt).length+attendanceReminders.unread:0;
   useEffect(()=>{
     if(cu&&cu.mustChangePw&&!sessionStorage.getItem('scf_pw_warned_'+cu.id)){
       sessionStorage.setItem('scf_pw_warned_'+cu.id,'1');
@@ -1179,10 +1189,13 @@ function App(){
         canAccess(cu.role,'personnel',cu.permissions)&&page==='personnel'&&h(PersonnelInformationTab,{key:cu.id,employees,currentUser:cu,depts}),
         canAccess(cu.role,'employees',cu.permissions)&&page==='employees'&&h(EmployeeTab,{employees,setEmployees,cu,depts,permissionProfiles}),
         canAccess(cu.role,'permission_settings',cu.permissions)&&page==='permission_settings'&&h(PermissionSettingsTab,{profiles:permissionProfiles,setProfiles:setPermissionProfiles,employees,setEmployees,currentUser:cu}),
-        canAccess(cu.role,'attendance',cu.permissions)&&page==='attendance'&&h(AttendanceTab,{section:'punch',attendance,setAttendance,employees,setEmployees,replaceEmployees:_se,currentUser:cu,company,saveAttendanceZones,loadAttendanceZones}),
-        canAccess(cu.role,'attendance_settings',cu.permissions)&&page==='attendance_settings'&&h(AttendanceTab,{section:'settings',attendance,setAttendance,employees,setEmployees,replaceEmployees:_se,currentUser:cu,company,saveAttendanceZones,loadAttendanceZones,onKioskExit:logout}),
-        canAccess(cu.role,'attendance_report',cu.permissions)&&page==='attendance_report'&&h(AttendanceTab,{onKPI4P:canAccess(cu.role,'kpi4p',cu.permissions,cuAccessDepartments)?()=>setPage('kpi4p'):undefined,section:'report',attendance,setAttendance,employees,setEmployees,replaceEmployees:_se,currentUser:cu,company,saveAttendanceZones,loadAttendanceZones}),
-        canAccess(cu.role,'workreport_total',cu.permissions,cuAccessDepartments)&&page==='workreport_total'&&h(AttendanceTab,{onKPI4P:canAccess(cu.role,'kpi4p',cu.permissions,cuAccessDepartments)?()=>setPage('kpi4p'):undefined,section:'report',attendance,setAttendance,employees,setEmployees,replaceEmployees:_se,currentUser:cu,company,saveAttendanceZones,loadAttendanceZones,reportTitle:'Tổng công'}),
+        canAccess(cu.role,'attendance',cu.permissions)&&page==='attendance'&&h(AttendanceTab,{section:'punch',workSchedules,setWorkSchedules,attendanceClosings,setAttendanceClosings,attendance,setAttendance,attendanceRequests,setAttendanceRequests,notify:addNotification,employees,setEmployees,replaceEmployees:_se,currentUser:cu,company,saveAttendanceZones,loadAttendanceZones}),
+        canAccess(cu.role,'attendance_settings',cu.permissions)&&page==='attendance_settings'&&h(AttendanceTab,{section:'settings',workSchedules,setWorkSchedules,attendance,setAttendance,employees,setEmployees,replaceEmployees:_se,currentUser:cu,company,saveAttendanceZones,loadAttendanceZones,onKioskExit:logout}),
+        canAccess(cu.role,'attendance_report',cu.permissions)&&page==='attendance_report'&&h(AttendanceTab,{attendanceRequests,setAttendanceRequests,attendanceClosings,setAttendanceClosings,notify:addNotification,onKPI4P:canAccess(cu.role,'kpi4p',cu.permissions,cuAccessDepartments)?()=>setPage('kpi4p'):undefined,section:'report',attendance,setAttendance,employees,setEmployees,replaceEmployees:_se,currentUser:cu,company,saveAttendanceZones,loadAttendanceZones}),
+        canAccess(cu.role,'attendance_today',cu.permissions)&&page==='attendance_today'&&typeof AttendanceTodayTab==='function'&&h(AttendanceTodayTab,{employees,attendance,leaves,attendanceRequests,workSchedules,currentUser:cu}),
+        canAccess(cu.role,'work_schedule',cu.permissions)&&page==='work_schedule'&&typeof WorkScheduleTab==='function'&&h(WorkScheduleTab,{employees,workSchedules,setWorkSchedules,currentUser:cu,canEdit:canWrite(cu.role,'work_schedule',cu.permLevels)}),
+        canAccess(cu.role,'attendance_closing',cu.permissions)&&page==='attendance_closing'&&typeof AttendanceClosingTab==='function'&&h(AttendanceClosingTab,{employees,attendance,attendanceRequests,attendanceClosings,setAttendanceClosings,workSchedules,currentUser:cu,canEdit:canWrite(cu.role,'attendance_closing',cu.permLevels),notify:addNotification}),
+        canAccess(cu.role,'workreport_total',cu.permissions,cuAccessDepartments)&&page==='workreport_total'&&h(AttendanceTab,{attendanceRequests,setAttendanceRequests,attendanceClosings,setAttendanceClosings,notify:addNotification,onKPI4P:canAccess(cu.role,'kpi4p',cu.permissions,cuAccessDepartments)?()=>setPage('kpi4p'):undefined,section:'report',attendance,setAttendance,employees,setEmployees,replaceEmployees:_se,currentUser:cu,company,saveAttendanceZones,loadAttendanceZones,reportTitle:'Tổng công'}),
         canAccess(cu.role,'advances',cu.permissions)&&page==='advances'&&h(MoneyTab,{mode:'advance',records:advances,setRecords:setAdvances,employees,currentUser:cu}),
         canAccess(cu.role,'rewards',cu.permissions)&&page==='rewards'&&h(MoneyTab,{mode:'reward',records:rewards,setRecords:setRewards,employees,currentUser:cu}),
         canAccess(cu.role,'employee_errors',cu.permissions)&&page==='employee_errors'&&h(EmployeeErrorsTab,{records:employeeErrors,setRecords:setEmployeeErrors,employees,currentUser:cu}),
@@ -1201,7 +1214,7 @@ function App(){
         canAccess(cu.role,'deliverysequence',cu.permissions,cuAccessDepartments)&&page==='deliverysequence'&&h(DeliverySequenceSettingsTab,{customers,setCustomers,currentUser:cu,shifts}),
         canAccess(cu.role,'workcats',cu.permissions)&&page==='workcats'&&h(WorkCatsTab,{workcats,setWorkcats,depts}),
         canAccess(cu.role,'tasks',cu.permissions)&&page==='tasks'&&h(TasksTab,{tasks,setTasks,workcats,employees,currentUser:cu,notify:addNotification}),
-        canAccess(cu.role,'notifications',cu.permissions)&&page==='notifications'&&h(NotificationsTab,{notifications,setNotifications,currentUser:cu,setPage}),
+        canAccess(cu.role,'notifications',cu.permissions)&&page==='notifications'&&h(NotificationsTab,{notifications,setNotifications,currentUser:cu,setPage,reminders:attendanceReminders}),
         canAccess(cu.role,'userguide',cu.permissions)&&page==='userguide'&&h(UserGuideTab,{currentUser:cu}),
         canAccess(cu.role,'nccs',cu.permissions)&&page==='nccs'&&h(NCCTab,{nccs,setNCCs,purchases,setPurchases,title:'Nhà CC NVL',fileName:'Nha_CC_NVL'}),
         canAccess(cu.role,'nccgoods',cu.permissions,cuAccessDepartments)&&page==='nccgoods'&&h(NCCTab,{nccs:nccGoods,setNCCs:setNccGoods,purchases:goodsPurchases,setPurchases:setGoodsPurchases,title:'Nhà CC Hàng hóa',fileName:'Nha_CC_Hang_hoa',readOnly:!canWrite(cu.role,'nccgoods',cu.permLevels)}),
@@ -1248,7 +1261,7 @@ canAccess(cu.role,'cashflowreport',cu.permissions)&&page==='cashflowreport'&&h(F
   return h('div',{className:'layout'},
     h(InvoiceInboxWorker,{trips,orders,setTrips,setOrders,currentUser:cu}),
     warehouseMerging&&h('div',{role:'alert',style:{position:'fixed',inset:0,zIndex:100000,background:'rgba(0,0,0,.25)',display:'grid',placeItems:'center'}},h('div',{style:{background:'#fff',padding:24,borderRadius:12}},'Đang gộp PAC và xác nhận trên máy chủ…')),
-    h(ProductionPushIdentity,{currentUser:cu,onOpen:()=>{setProductionPreviewOpen(false);setPage('notifications');window.scfSyncNow?.();}}),
+    h(ProductionPushIdentity,{currentUser:cu,onOpen:()=>{setProductionPreviewOpen(false);setPage('notifications');window.scfSyncNow?.();},onOpenPage:target=>{setProductionPreviewOpen(false);setPage(canAccess(cu.role,target,cu.permissions)?target:'notifications');}}),
     h('div',{className:'main'},
       !menuHidden&&h('div',{className:'topbar'+(page!=='welcome'?' mobile-subpage-topbar':'')},
         h('div',{className:'topbar-main'},
