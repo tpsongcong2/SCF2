@@ -1713,7 +1713,7 @@ function TripQuickSummaryModal({currentUser,employees=[],loadData=scfLoadQuickTr
       if(prepared?.ready){
         if(prepared.empty){setError('Không có chuyến có đơn trong ngày/nhóm đã chọn.');return;}
         const preview=prepared.preview,dateVN=scfQuickSummaryDateLabel(selectedDate);
-        setResult({data:{},trips:[],preparedPreview:preview,livePreview:prepared.status==='live',updating:!!prepared.stale,updatedAt:prepared.updatedAt,generation:prepared.generation,title:preview.title,date:selectedDate,dateVN,label:preview.label,group:selectedGroup,count:preview.count,accessKey,showDriverName:selectedDriverName});
+        setResult({data:{},trips:[],preparedPreview:preview,livePreview:prepared.status==='live',liveAt:prepared.status==='live'?prepared.updatedAt:'',staleSeconds:Number(prepared.staleSeconds)||0,updating:!!prepared.stale,updatedAt:prepared.updatedAt,generation:prepared.generation,title:preview.title,date:selectedDate,dateVN,label:preview.label,group:selectedGroup,count:preview.count,accessKey,showDriverName:selectedDriverName});
         return;
       }
       const data=await loadData(currentUser);
@@ -1733,14 +1733,21 @@ function TripQuickSummaryModal({currentUser,employees=[],loadData=scfLoadQuickTr
   useEffect(()=>{if(!started.current){started.current=true;view();}},[]);
   useEffect(()=>{
     if(!(result?.preparedPreview||result?.cacheWatching)||typeof scfReadPreparedSummary!=='function')return;
-    let cancelled=false,checking=false;
+    let cancelled=false,checking=false,staleFor=Number(result.staleSeconds)||0,liveAsked=0;
     const refresh=async()=>{if(cancelled||checking||document.hidden||!navigator.onLine)return;checking=true;try{
-      const next=await scfReadPreparedSummary('trip',result.date,{group:result.group,showDriverName:result.showDriverName,liveFallback:false});
+      // V926: ảnh đã cũ gần 60 giây thì xin máy chủ vẽ trực tiếp, tối đa mỗi phút một lần.
+      const askLive=staleFor>=50&&Date.now()-liveAsked>=60000;if(askLive)liveAsked=Date.now();
+      const next=await scfReadPreparedSummary('trip',result.date,{group:result.group,showDriverName:result.showDriverName,liveFallback:askLive});
       if(cancelled||accessKey!==scfQuickSummaryAccessKey(viewerRef.current))return;
+      if(next)staleFor=next.stale?Number(next.staleSeconds)||0:0;
       if(!next?.ready){setResult(prev=>prev?{...prev,updating:true}:prev);return;}
       if(next.empty){setError('Chuyến đã thay đổi; không còn đơn trong phạm vi này.');setResult(null);return;}
       // Bản cũ (stale) vẫn giữ ảnh đang xem; chỉ thay ảnh khi máy chủ có bản khác bản đang hiện.
-      setResult(prev=>{if(!prev)return prev;const changed=next.generation!==prev.generation||!prev.preparedPreview;return {...prev,...(changed?{preparedPreview:next.preview,updatedAt:next.updatedAt,generation:next.generation,livePreview:false,cacheWatching:false}:{}),updating:!!next.stale};});
+      setResult(prev=>{if(!prev)return prev;
+        // Đang xem bản vẽ trực tiếp thì không quay lại bản lưu cũ hơn nó.
+        const older=!!next.stale&&!!prev.liveAt&&!(Date.parse(next.updatedAt)>Date.parse(prev.liveAt));
+        const changed=!older&&(next.generation!==prev.generation||!prev.preparedPreview);
+        return {...prev,...(changed?{preparedPreview:next.preview,updatedAt:next.updatedAt,generation:next.generation,livePreview:false,liveAt:next.status==='live'?next.updatedAt:'',cacheWatching:false}:{}),updating:!!next.stale};});
     }finally{checking=false;}};
     const timer=setInterval(refresh,10000);document.addEventListener('visibilitychange',refresh);
     return()=>{cancelled=true;clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};

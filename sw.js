@@ -1,4 +1,4 @@
-const CACHE = 'scf-v925';
+const CACHE = 'scf-v926';
 const ASSETS = [
   './',
   './index.html',
@@ -53,7 +53,7 @@ const ASSETS = [
   './delivery-catalog-edit.js?v=733',
   './qrcode.min.js?v=357',
   './import-tools.js?v=925',
-  './trips.js?v=916',
+  './trips.js?v=926',
   './order-labels.js?v=860',
   './accounting-print.js?v=860',
   './driver-production-link.js?v=911',
@@ -74,7 +74,7 @@ const ASSETS = [
   './permissions.js?v=925',
   './split-view.js?v=904',
   './permission-settings.js?v=925',
-  './app.js?v=925',
+  './app.js?v=926',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
