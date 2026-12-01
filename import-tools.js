@@ -127,7 +127,7 @@ const PRINT_TEMPLATES = [
   {id:'welstory',       name:'Welstory — Phiếu giao hàng'},
   {id:'songcong',       name:'Sông Công — Phiếu giao hàng'},
   {id:'thinhnga',       name:'Thịnh Nga — Phiếu giao hàng'},
-  {id:'sevt1',          name:'SEVT1 — Phiếu giao hàng'},
+  {id:'sevt1',          name:'BASAO (SEVT1) — Phiếu giao hàng'},
   {id:'foseca',         name:'Foseca — Phiếu giao nhận hàng'},
   {id:'youngsun',       name:'YOUGSUN — 送货确认单'},
 ];
@@ -153,8 +153,8 @@ function resolveOrderPrintTemplate(order,customer){
     order.pointName,order.address,order.area
   ].filter(Boolean).join(' '));
   const allText=(customerText+' '+pointText).trim();
-  // V894: đơn giao tới địa điểm SEVT1 mặc định in mẫu SEVT1 (có Ngày SX, Giờ SX, HSD), bất kể khách hàng.
-  if(/(^| )SEVT ?1( |$)/.test(normalizeOrderPrintTemplateText(order.pointName)))return 'sevt1';
+  // V940: mẫu SEVT1 (có Ngày SX, Giờ SX, HSD) là mặc định của khách hàng BASAO, mọi địa điểm (trước đây theo địa điểm SEVT1).
+  if(customerText.includes('BASAO'))return 'sevt1';
   if(['WELSTORY','WELSTRORY','WELTORY'].some(name=>allText.includes(name))||/(^| )WEL( |$)/.test(allText))return 'welstory';
   if(['YOUNGSUN','YOUGSUN','YOUSUNG','YOUNG SUN','YOUG SUN'].some(name=>allText.includes(name)))return 'youngsun';
   // V891: đơn của khách hàng Thịnh Nga (theo khách hàng tại thời điểm bán) mặc định in mẫu Thịnh Nga.
@@ -600,6 +600,13 @@ function buildPrintHTML(template,order,company){
   return scfAttachOrderQr(buildPrintHTMLBody(template,order,company),order);
 }
 
+// V940: Sông Công, Thịnh Nga, BASAO (SEVT1) mặc định khổ dọc; mẫu khác mặc định khổ ngang. Tích ô in thì đảo khổ.
+const SCF_PORTRAIT_PRINT_TEMPLATES=['songcong','thinhnga','sevt1'];
+function scfPrintTemplatePortrait(template,flip=false){return SCF_PORTRAIT_PRINT_TEMPLATES.includes(template)!==!!flip;}
+function ScfPrintOrientationToggle({template,checked,onChange}){
+  const label=template==='auto'?'Đảo khổ giấy (mặc định: Sông Công, Thịnh Nga, BASAO khổ dọc; mẫu khác khổ ngang)':SCF_PORTRAIT_PRINT_TEMPLATES.includes(template)?'In khổ ngang (bỏ tích: khổ dọc)':'In khổ dọc (bỏ tích: khổ ngang)';
+  return h('label',{style:{display:'flex',gap:8,alignItems:'center',padding:'10px 0'}},h('input',{type:'checkbox','aria-label':label,checked,onChange:e=>onChange(e.target.checked),style:{width:'auto'}}),label);
+}
 function scfA4OrientationHtml(html,portrait=false){return html.replace(/<head>/i,'<head><meta name="scf-page-orientation" content="'+(portrait?'portrait':'landscape')+'">').replace('</head>','<style>@media print{@page{size:A4 '+(portrait?'portrait':'landscape')+';margin:0}.print-sheet{box-sizing:border-box;width:100%;min-height:0}}</style></head>');}
 // One document builder for accounting, trip and driver invoices.
 function scfDeliveryInvoiceHtml(template,orders,company){
@@ -612,15 +619,16 @@ function scfDeliveryInvoiceHtml(template,orders,company){
 
 function PrintTemplateModal({order, company, initialTemplate, onClose}) {
   const defaultTemplate=PRINT_TEMPLATES.some(item=>item.id===initialTemplate)?initialTemplate:'welstory';
-  const [tpl, setTpl] = useState(defaultTemplate);const [portrait,setPortrait]=useState(false);
+  const [tpl, setTpl] = useState(defaultTemplate);const [flip,setFlip]=useState(false);
+  useEffect(()=>{setFlip(false);},[tpl]);
   const doPrint = () => {
-    const html = scfA4OrientationHtml(scfDeliveryInvoiceHtml(tpl, [order], company),portrait);
+    const html = scfA4OrientationHtml(scfDeliveryInvoiceHtml(tpl, [order], company),scfPrintTemplatePortrait(tpl,flip));
     const w = window.open('','_blank','width='+Math.round(screen.availWidth*0.9)+',height='+Math.round(screen.availHeight*0.9)+',left='+Math.round(screen.availWidth*0.05)+',top='+Math.round(screen.availHeight*0.05)+',resizable=yes,scrollbars=yes');
     w.document.write(html);
     w.document.close();
     setTimeout(() => { w.print(); }, 500);
   };
-  return h(Modal,{title:'In phiếu giao hàng',onClose},h('label',{style:{display:'flex',gap:8,alignItems:'center',padding:'10px 0'}},h('input',{type:'checkbox','aria-label':'In giấy dọc',checked:portrait,onChange:e=>setPortrait(e.target.checked)}),'In giấy dọc (bỏ tích: giấy ngang)'),
+  return h(Modal,{title:'In phiếu giao hàng',onClose},h(ScfPrintOrientationToggle,{template:tpl,checked:flip,onChange:setFlip}),
     h(F,{label:'Chọn mẫu in'},
       h('div',{style:{display:'flex',flexDirection:'column',gap:8}},
         PRINT_TEMPLATES.map(t=>h('label',{key:t.id,style:{display:'flex',alignItems:'center',gap:8,padding:'8px 12px',borderRadius:'var(--r)',border:'1.5px solid '+(tpl===t.id?'var(--pri)':'var(--bd)'),cursor:'pointer',background:tpl===t.id?'var(--bg2)':''},onClick:()=>setTpl(t.id)},
