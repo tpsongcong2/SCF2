@@ -2406,3 +2406,17 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 /* V932: kỳ đã chốt có đơn đổi sau chốt — lệch tính lại */
 .goods-recalc-note{color:#92400E;font-size:11.5px}
 .goods-stale.goods-inventory-help{background:#FFFBEB;color:#92400E;border-radius:8px;padding:8px 10px}
+
+/* V932: nút Mở chốt dễ thấy */
+.goods-reopen-btn{display:inline-flex;align-items:center;gap:4px;padding:3px 10px!important;border:1px solid #D97706!important;color:#92400E!important;background:#FFFBEB!important;border-radius:999px;font-size:12.5px;font-weight:600;cursor:pointer}
+.goods-reopen-btn:hover{background:#FEF3C7!important}
+.goods-reopen-btn:disabled{opacity:.45;cursor:not-allowed}
+.goods-closed-cell{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* V933: nhập + chốt trên từng dòng ngày */
+.goods-month-count{width:96px;min-width:80px}
+.goods-month-reason{min-width:150px;width:100%}
+.goods-close-btn{display:inline-flex;align-items:center;gap:4px;padding:3px 12px!important;border:none!important;color:#fff!important;background:var(--pri)!important;border-radius:999px;font-size:12.5px;font-weight:600;cursor:pointer}
+.goods-close-btn:disabled{opacity:.45;cursor:not-allowed}
+.goods-locked-count{font-weight:600}
+.goods-locked-count::after{content:' 🔒';font-size:11px}

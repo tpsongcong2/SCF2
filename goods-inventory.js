@@ -38,6 +38,8 @@ function GoodsInventoryTab({currentUser,onTracking}){
  // V883: xem cả tháng (mỗi ngày một dòng) và mở rộng Xuất theo đơn để biết đơn nào đã/chưa xuất kho.
  // V929: mặc định xem 10 ngày gần nhất (qua cả tháng trước); Theo ngày / Cả tháng giữ như cũ.
  const[pendingReopen,setPendingReopen]=useState('');
+ // V933: nhập số kiểm kê và chốt ngay trên từng dòng ngày (10 ngày gần nhất / Cả tháng).
+ const[monthCounts,setMonthCounts]=useState({}),[closingDay,setClosingDay]=useState('');
  const[view,setView]=useState('recent'),[month,setMonth]=useState(()=>today().slice(0,7)),[monthData,setMonthData]=useState(null),[expanded,setExpanded]=useState({});
  useEffect(()=>{
   if(view!=='month'&&view!=='recent')return;let active=true;setBusy(true);setError('');setMonthData(null);setExpanded({});
@@ -117,6 +119,32 @@ function GoodsInventoryTab({currentUser,onTracking}){
  };
  const monthProducts=(()=>{const map=new Map();(monthData?.days||[]).forEach(d=>d.rows.forEach(r=>{if(!map.has(r.productId))map.set(r.productId,{id:r.productId,name:r.name,unit:r.unit,code:r.code,group:r.group});}));return [...map.values()];})();
  const productOptions=view!=='day'?monthProducts:(report?.rows||[]);
+ const mKey=(d,p)=>d+'|'+p;
+ const mDraft=(d,r)=>monthCounts[mKey(d,r.productId)]||{actual:'',reason:''};
+ const mSet=(d,r,field,value)=>setMonthCounts(prev=>{const k=mKey(d,r.productId);return {...prev,[k]:{actual:'',reason:'',...prev[k],[field]:value}};});
+ const mNumber=v=>{const t=String(v??'').trim().replace(',','.');return /^\d+(?:\.\d+)?$/.test(t)?Number(t):null;};
+ const mDiff=(d,r)=>{const n=mNumber(mDraft(d,r).actual);return n===null?null:Math.round((n-r.expected)*1e6)/1e6;};
+ const closeMonthDay=async day=>{
+  if(closingDay)return;setError('');
+  const missing=day.rows.filter(r=>mNumber(mDraft(day.date,r).actual)===null);
+  if(missing.length){setError('Chốt '+dmy(day.date)+': nhập số kiểm kê cho '+missing.map(r=>r.name).join(', ')+'.');return;}
+  setClosingDay(day.date);
+  try{
+   const fresh=await scfGoodsInventoryRequest('load',{date:day.date});
+   if(fresh.report.closed)throw Error('Ngày '+dmy(day.date)+' vừa được chốt ở máy khác. Bấm Tải lại.');
+   const counts={};
+   for(const r of fresh.report.rows){
+    const draft=mDraft(day.date,r),actual=mNumber(draft.actual),reason=String(draft.reason||'').trim();
+    if(actual===null)throw Error('Chốt '+dmy(day.date)+': nhập số kiểm kê cho '+r.name+'.');
+    if(Math.abs(actual-r.expected)>1e-6&&!reason)throw Error('Chốt '+dmy(day.date)+': ghi lý do lệch cho '+r.name+' (Tồn tính toán '+number(r.expected)+', kiểm kê '+number(actual)+').');
+    counts[r.productId]={actual:String(actual),reason};
+   }
+   await scfGoodsInventoryRequest('close',{date:day.date,version:fresh.version,requestId:crypto.randomUUID(),counts,basis:fresh.report.basis});
+   setMonthCounts(prev=>Object.fromEntries(Object.entries(prev).filter(([k])=>!k.startsWith(day.date+'|'))));
+   window.showToast?.('Đã chốt kiểm kê ngày '+dmy(day.date)+'.','success');
+   setReload(n=>n+1);
+  }catch(e){setError(e.message);}finally{setClosingDay('');}
+ };
  const monthView=()=>{
   if(!monthData)return null;
   const products=monthProducts.filter(p=>(!selectedProduct||p.id===selectedProduct)&&(!query||[p.name,p.code,p.group].join(' ').toLowerCase().includes(query.toLowerCase())));
@@ -125,7 +153,7 @@ function GoodsInventoryTab({currentUser,onTracking}){
   const editableMonth=monthData?.canWrite!==false;
   if(!products.length)return h('p',{className:'goods-inventory-help'},'Chưa có hàng hóa theo dõi trong tháng này.');
   return h(React.Fragment,null,
-   h('p',{className:'goods-inventory-help'},'Kỳ đã chốt = số kiểm đếm thực tế, tồn đầu kỳ sau lấy theo số này. Đơn / phát sinh đổi sau khi chốt chỉ tính lại Lệch của kỳ đó, không cần mở lại. Đếm sai thì bấm "· Mở lại" ở cột Chốt (hoặc bấm ngày → "Mở lại kiểm kê"), sửa số rồi chốt lại; kỳ sau giữ số kiểm kê, chỉ tính lại tồn đầu và Lệch.'),
+   h('p',{className:'goods-inventory-help'},'Kỳ đã chốt = số kiểm đếm thực tế, tồn đầu kỳ sau lấy theo số này. Đơn / phát sinh đổi sau khi chốt chỉ tính lại Lệch của kỳ đó, không cần mở lại. Ngày chưa chốt: nhập số đếm (và lý do nếu lệch) rồi bấm "Chốt" ngay trên dòng; đã chốt thì khóa nhập. Đếm sai thì bấm "Mở chốt" ở cột Chốt (hoặc bấm ngày → "Mở chốt (sửa số thực tế)"), sửa số rồi chốt lại; kỳ sau giữ số kiểm kê, chỉ tính lại tồn đầu và Lệch.'),
    h('p',{className:'goods-inventory-help'},'Mỗi dòng là một kỳ kiểm kê 9h (ngày mới nhất ở trên). Từ kỳ sau 9h 20/11/2026: trừ theo SL giao khi chuyến đã xuất phát hoặc đơn đã qua giờ giao (không cần lái xe xác nhận); đơn chưa tới giờ giao và chuyến chưa xuất phát thì chưa trừ. Bấm » ở cột Xuất theo đơn để xem từng đơn.'),
    products.map(p=>{
     const rows=days.map(d=>({day:d,row:d.rows.find(r=>r.productId===p.id)})).filter(x=>x.row&&(!onlyDiff||(x.row.difference!==null&&Math.abs(x.row.difference)>1e-6)));
@@ -135,7 +163,10 @@ function GoodsInventoryTab({currentUser,onTracking}){
       h('tbody',null,rows.flatMap(({day,row})=>[
        h('tr',{key:day.date},h('td',null,h('button',{type:'button',className:'goods-inventory-link',title:'Mở ngày '+day.date,onClick:()=>{setDate(day.date);setView('day');}},day.date.split('-').reverse().join('/'))),
         ...['opening','incoming'].map(key=>h('td',{key},number(row[key]))),h('td',null,orderedCell(row,day.date)),...['extra','expected'].map(key=>h('td',{key},number(row[key]))),
-        h('td',null,row.actual===null?'—':number(row.actual)),h('td',null,row.difference===null?'—':h('b',{style:{color:row.difference<0?'#b45309':row.difference>0?'#166534':'var(--tx2)'}},number(row.difference))),h('td',null,row.reason||'—'),h('td',null,day.closed&&day.changedSinceClose?h('div',null,h('small',{className:'goods-recalc-note'},'Lệch tính lại (đơn đổi sau chốt)')):null,day.closed?(editableMonth?h('span',null,'Đã chốt ',h('button',{type:'button',className:'goods-inventory-link',title:'Mở lại kiểm kê ngày '+day.date,onClick:()=>{setPendingReopen(day.date);setDate(day.date);setView('day');}},'· Mở lại')):'Đã chốt'):'Chưa chốt')),
+        ...(day.closed||!editableMonth?[h('td',{key:'a'},row.actual===null?'—':h('span',{className:day.closed?'goods-locked-count':''},number(row.actual))),h('td',{key:'d'},row.difference===null?'—':h('b',{style:{color:row.difference<0?'#b45309':row.difference>0?'#166534':'var(--tx2)'}},number(row.difference))),h('td',{key:'r'},row.reason||'—')]
+         :[h('td',{key:'a'},h('input',{className:'goods-month-count','aria-label':'Kiểm kê '+p.name+' '+day.date,type:'text',inputMode:'decimal',placeholder:'Số đếm',value:mDraft(day.date,row).actual,disabled:closingDay===day.date,onChange:e=>mSet(day.date,row,'actual',e.target.value)})),
+           h('td',{key:'d'},(()=>{const v=mDiff(day.date,row);return v===null?'—':h('b',{style:{color:v<0?'#b45309':v>0?'#166534':'var(--tx2)'}},number(v));})()),
+           h('td',{key:'r'},h('input',{className:'goods-month-reason','aria-label':'Lý do lệch '+p.name+' '+day.date,type:'text',placeholder:'Lý do thừa / thiếu',value:mDraft(day.date,row).reason,disabled:closingDay===day.date,onChange:e=>mSet(day.date,row,'reason',e.target.value)}))]),h('td',null,day.closed&&day.changedSinceClose?h('div',null,h('small',{className:'goods-recalc-note'},'Lệch tính lại (đơn đổi sau chốt)')):null,day.closed?(editableMonth?h('span',{className:'goods-closed-cell'},'Đã chốt ',h('button',{type:'button',className:'goods-reopen-btn',title:'Mở lại kiểm kê ngày '+day.date,onClick:()=>{setPendingReopen(day.date);setDate(day.date);setView('day');}},h('i',{className:'ti ti-lock-open'}),' Mở chốt')):'Đã chốt'):(editableMonth?(localNow()>=day.date+'T09:00'?h('button',{type:'button',className:'goods-close-btn',title:'Chốt kiểm kê ngày '+day.date,disabled:!!closingDay,onClick:()=>closeMonthDay(day)},h('i',{className:'ti ti-lock'}),closingDay===day.date?' Đang chốt…':' Chốt'):h('small',null,'Chốt sau 9h')):'Chưa chốt'))),
        expanded[row.productId+'|'+day.date]&&h('tr',{key:day.date+'-orders'},h('td',{colSpan:10},orderPanel(row,day,row.difference)))
       ])))));
    }));
@@ -170,7 +201,7 @@ function GoodsInventoryTab({currentUser,onTracking}){
     !report.initialized&&h('button',{className:'bp',disabled:!editable||!report.rows.length,onClick:()=>start('opening')},'Khởi tạo tồn đầu'),
     !closed&&report.initialized&&h('button',{className:'bp',disabled:!editable,onClick:()=>{const why=closeBlockedReason();if(why){setError(why);return;}setForm({});setModal('close');}},'Chốt kiểm kê 9h'),
     closed&&h('b',null,'Đã chốt · '+report.closed.actor+' · '+new Date(report.closed.at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})),
-    closed&&h('button',{disabled:!editable,onClick:()=>start('reopen')},'Mở lại kiểm kê')
+    closed&&h('button',{className:'goods-reopen-btn',disabled:!editable,title:'Mở chốt để sửa số kiểm kê thực tế',onClick:()=>start('reopen')},h('i',{className:'ti ti-lock-open'}),' Mở chốt (sửa số thực tế)')
    ),
    h('p',{className:'goods-inventory-help'},'Đang xem '+rows.length+' mặt hàng · Thiếu: '+rows.filter(r=>difference(r)<-1e-6).length+' mặt hàng · Thừa: '+rows.filter(r=>difference(r)>1e-6).length+' mặt hàng. Bấm mặt hàng để đối chiếu chi tiết. Không cộng tổng các đơn vị khác nhau.'),
    h('div',{className:'tw goods-inventory-desktop'},h('table',null,
