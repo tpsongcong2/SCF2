@@ -40,6 +40,8 @@ function GoodsInventoryTab({currentUser,onTracking}){
  const[pendingReopen,setPendingReopen]=useState('');
  // V933: nhập số kiểm kê và chốt ngay trên từng dòng ngày (10 ngày gần nhất / Cả tháng).
  const[monthCounts,setMonthCounts]=useState({}),[closingDay,setClosingDay]=useState('');
+ // V935: Mở chốt ngay trên màn 10 ngày / Cả tháng (nhập lý do → mở khóa nhập tại chỗ).
+ const[reopenDay,setReopenDay]=useState(null),[reopenReason,setReopenReason]=useState(''),[reopening,setReopening]=useState(false);
  const[view,setView]=useState('recent'),[month,setMonth]=useState(()=>today().slice(0,7)),[monthData,setMonthData]=useState(null),[expanded,setExpanded]=useState({});
  useEffect(()=>{
   if(view!=='month'&&view!=='recent')return;let active=true;setBusy(true);setError('');setMonthData(null);setExpanded({});
@@ -145,6 +147,22 @@ function GoodsInventoryTab({currentUser,onTracking}){
    setReload(n=>n+1);
   }catch(e){setError(e.message);}finally{setClosingDay('');}
  };
+ const reopenMonthDay=async()=>{
+  const day=reopenDay;if(!day||reopening)return;
+  const reason=reopenReason.trim();if(!reason){setError('Nhập lý do mở chốt ngày '+dmy(day.date)+'.');return;}
+  setReopening(true);setError('');
+  try{
+   const fresh=await scfGoodsInventoryRequest('load',{date:day.date});
+   if(!fresh.report.closed)throw Error('Ngày '+dmy(day.date)+' đã được mở chốt ở máy khác. Bấm Tải lại.');
+   await scfGoodsInventoryRequest('reopen',{date:day.date,version:fresh.version,requestId:crypto.randomUUID(),reason});
+   // Điền sẵn số kiểm kê + lý do cũ vào ô nhập của ngày đó để sửa ngay tại chỗ.
+   const prefill=Object.fromEntries((fresh.report.closed.rows||day.rows||[]).map(r=>[mKey(day.date,r.productId),{actual:r.actual===null||r.actual===undefined?'':String(r.actual),reason:r.reason||''}]));
+   setMonthCounts(prev=>({...prev,...prefill}));
+   setReopenDay(null);setReopenReason('');
+   window.showToast?.('Đã mở chốt ngày '+dmy(day.date)+'. Sửa số rồi bấm Chốt trên dòng.','success');
+   setReload(n=>n+1);
+  }catch(e){setError(e.message);}finally{setReopening(false);}
+ };
  const monthView=()=>{
   if(!monthData)return null;
   const products=monthProducts.filter(p=>(!selectedProduct||p.id===selectedProduct)&&(!query||[p.name,p.code,p.group].join(' ').toLowerCase().includes(query.toLowerCase())));
@@ -153,7 +171,12 @@ function GoodsInventoryTab({currentUser,onTracking}){
   const editableMonth=monthData?.canWrite!==false;
   if(!products.length)return h('p',{className:'goods-inventory-help'},'Chưa có hàng hóa theo dõi trong tháng này.');
   return h(React.Fragment,null,
-   h('p',{className:'goods-inventory-help'},'Kỳ đã chốt = số kiểm đếm thực tế, tồn đầu kỳ sau lấy theo số này. Đơn / phát sinh đổi sau khi chốt chỉ tính lại Lệch của kỳ đó, không cần mở lại. Ngày chưa chốt: nhập số đếm (và lý do nếu lệch) rồi bấm "Chốt" ngay trên dòng; đã chốt thì khóa nhập. Đếm sai thì bấm "Mở chốt" ở cột Chốt (hoặc bấm ngày → "Mở chốt (sửa số thực tế)"), sửa số rồi chốt lại; kỳ sau giữ số kiểm kê, chỉ tính lại tồn đầu và Lệch.'),
+   reopenDay&&h(Modal,{title:'Mở chốt ngày '+dmy(reopenDay.date),onClose:()=>{if(!reopening)setReopenDay(null);}},
+    h('div',{className:'goods-reopen-modal'},
+     h('p',null,'Mở chốt để sửa số kiểm kê thực tế ngày '+dmy(reopenDay.date)+'. Số cũ được điền sẵn ngay trên dòng; sửa xong bấm "Chốt" trên dòng đó.'),
+     h('textarea',{'aria-label':'Lý do mở chốt','placeholder':'Lý do mở chốt (vd. đếm sai 1 thùng)',value:reopenReason,disabled:reopening,onChange:e=>setReopenReason(e.target.value)}),
+     h(Row,null,h('button',{type:'button',disabled:reopening,onClick:()=>setReopenDay(null)},'Hủy'),h('button',{type:'button',className:'bp',disabled:reopening||!editableMonth,onClick:reopenMonthDay},reopening?'Đang mở chốt…':'Mở chốt')))),
+   h('p',{className:'goods-inventory-help'},'Kỳ đã chốt = số kiểm đếm thực tế, tồn đầu kỳ sau lấy theo số này. Đơn / phát sinh đổi sau khi chốt chỉ tính lại Lệch của kỳ đó, không cần mở lại. Ngày chưa chốt: nhập số đếm (và lý do nếu lệch) rồi bấm "Chốt" ngay trên dòng; đã chốt thì khóa nhập. Đếm sai thì bấm "Mở chốt" ở cột Chốt, nhập lý do — dòng đó mở khóa ngay tại đây với số cũ điền sẵn, sửa rồi bấm "Chốt"; kỳ sau giữ số kiểm kê, chỉ tính lại tồn đầu và Lệch.'),
    h('p',{className:'goods-inventory-help'},'Mỗi dòng là một kỳ kiểm kê 9h (ngày mới nhất ở trên). Từ kỳ sau 9h 20/11/2026: trừ theo SL giao khi chuyến đã xuất phát hoặc đơn đã qua giờ giao (không cần lái xe xác nhận); đơn chưa tới giờ giao và chuyến chưa xuất phát thì chưa trừ. Bấm » ở cột Xuất theo đơn để xem từng đơn.'),
    products.map(p=>{
     const rows=days.map(d=>({day:d,row:d.rows.find(r=>r.productId===p.id)})).filter(x=>x.row&&(!onlyDiff||(x.row.difference!==null&&Math.abs(x.row.difference)>1e-6)));
@@ -166,7 +189,7 @@ function GoodsInventoryTab({currentUser,onTracking}){
         ...(day.closed||!editableMonth?[h('td',{key:'a'},row.actual===null?'—':h('span',{className:day.closed?'goods-locked-count':''},number(row.actual))),h('td',{key:'d'},row.difference===null?'—':h('b',{style:{color:row.difference<0?'#b45309':row.difference>0?'#166534':'var(--tx2)'}},number(row.difference))),h('td',{key:'r'},row.reason||'—')]
          :[h('td',{key:'a'},h('input',{className:'goods-month-count','aria-label':'Kiểm kê '+p.name+' '+day.date,type:'text',inputMode:'decimal',placeholder:'Số đếm',value:mDraft(day.date,row).actual,disabled:closingDay===day.date,onChange:e=>mSet(day.date,row,'actual',e.target.value)})),
            h('td',{key:'d'},(()=>{const v=mDiff(day.date,row);return v===null?'—':h('b',{style:{color:v<0?'#b45309':v>0?'#166534':'var(--tx2)'}},number(v));})()),
-           h('td',{key:'r'},h('input',{className:'goods-month-reason','aria-label':'Lý do lệch '+p.name+' '+day.date,type:'text',placeholder:'Lý do thừa / thiếu',value:mDraft(day.date,row).reason,disabled:closingDay===day.date,onChange:e=>mSet(day.date,row,'reason',e.target.value)}))]),h('td',null,day.closed&&day.changedSinceClose?h('div',null,h('small',{className:'goods-recalc-note'},'Lệch tính lại (đơn đổi sau chốt)')):null,day.closed?(editableMonth?h('span',{className:'goods-closed-cell'},'Đã chốt ',h('button',{type:'button',className:'goods-reopen-btn',title:'Mở lại kiểm kê ngày '+day.date,onClick:()=>{setPendingReopen(day.date);setDate(day.date);setView('day');}},h('i',{className:'ti ti-lock-open'}),' Mở chốt')):'Đã chốt'):(editableMonth?(localNow()>=day.date+'T09:00'?h('button',{type:'button',className:'goods-close-btn',title:'Chốt kiểm kê ngày '+day.date,disabled:!!closingDay,onClick:()=>closeMonthDay(day)},h('i',{className:'ti ti-lock'}),closingDay===day.date?' Đang chốt…':' Chốt'):h('small',null,'Chốt sau 9h')):'Chưa chốt'))),
+           h('td',{key:'r'},h('input',{className:'goods-month-reason','aria-label':'Lý do lệch '+p.name+' '+day.date,type:'text',placeholder:'Lý do thừa / thiếu',value:mDraft(day.date,row).reason,disabled:closingDay===day.date,onChange:e=>mSet(day.date,row,'reason',e.target.value)}))]),h('td',null,day.closed&&day.changedSinceClose?h('div',null,h('small',{className:'goods-recalc-note'},'Lệch tính lại (đơn đổi sau chốt)')):null,day.closed?(editableMonth?h('span',{className:'goods-closed-cell'},'Đã chốt ',h('button',{type:'button',className:'goods-reopen-btn',title:'Mở lại kiểm kê ngày '+day.date,onClick:()=>{setReopenDay(day);setReopenReason('');setError('');}},h('i',{className:'ti ti-lock-open'}),' Mở chốt')):'Đã chốt'):(editableMonth?(localNow()>=day.date+'T09:00'?h('button',{type:'button',className:'goods-close-btn',title:'Chốt kiểm kê ngày '+day.date,disabled:!!closingDay,onClick:()=>closeMonthDay(day)},h('i',{className:'ti ti-lock'}),closingDay===day.date?' Đang chốt…':' Chốt'):h('small',null,'Chốt sau 9h')):'Chưa chốt'))),
        expanded[row.productId+'|'+day.date]&&h('tr',{key:day.date+'-orders'},h('td',{colSpan:10},orderPanel(row,day,row.difference)))
       ])))));
    }));

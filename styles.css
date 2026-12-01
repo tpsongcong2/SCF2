@@ -2420,3 +2420,7 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .goods-close-btn:disabled{opacity:.45;cursor:not-allowed}
 .goods-locked-count{font-weight:600}
 .goods-locked-count::after{content:' 🔒';font-size:11px}
+
+/* V935: khung Mở chốt tại màn 10 ngày */
+.goods-reopen-modal{display:flex;flex-direction:column;gap:10px}
+.goods-reopen-modal textarea{width:100%;min-height:80px}
