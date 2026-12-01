@@ -687,7 +687,7 @@ function scfDriverReportExcelWorkbook(ExcelJS,{report,month,driverName,activeShi
     ['Số ngày đã tính nghỉ',number(report.elapsedDays)],['Số đơn',number(report.total.orders)],
     ['Khối lượng tháng (kg)',number(report.total.weight)],['Chuyến đã hoàn thành',number(report.total.completed)],
     ['Công',number(report.total.work)],['Tiền công (đ)',number(report.total.pay)],...(withActualPay?[['Công thực tế (đ)',number(report.total.actualPay)]]:[]),
-    ...(withActualPay&&payroll?[['1. Trách nhiệm (đ)',number(payroll.responsibility)],['2. BHXH Cty đóng (đ)',number(payroll.insuranceCompany)],['3. Trừ BHXH NV đóng (đ)',number(payroll.insuranceEmployee)],['4. Tổng lương (đ)',number(payroll.totalSalary)],['5. Thực lĩnh (đ)',number(payroll.netPay)]]:[]),
+    ...(withActualPay&&payroll?[['1. Trách nhiệm (đ)',number(payroll.responsibility)],['2. BHXH Cty đóng (đ)',number(payroll.insuranceCompany)],['3. Trừ BHXH NV đóng (đ)',number(payroll.insuranceEmployee)],['4. Tổng lương (đ)',number(payroll.totalSalary)],['5. Thực lĩnh (đ)',number(payroll.netPay)],['6. Đã ứng (đ)',number(payroll.advance)],['7. Còn lại (đ)',number(payroll.remaining)]]:[]),
     ['Bộ lọc chi tiết',activeShifts.length?activeShifts.join(' · '):'Tất cả ca giao'],
     ['Số chuyến theo bộ lọc',rows.length],
     ['Khối lượng theo bộ lọc (kg)',rows.reduce((sum,row)=>sum+number(row.weight),0)],
@@ -801,9 +801,12 @@ function ScfDriverActualPayInput({row,onSave}){
 }
 // V906: 5 dòng lương tháng trong Bảng chuyến và tiền công (chỉ Admin).
 // Admin nhập theo từng lái xe, từng tháng: Trách nhiệm, BHXH Cty đóng, Trừ BHXH NV đóng.
-// Tổng lương = Công thực tế (tổng tháng) + Trách nhiệm + BHXH Cty đóng. Thực lĩnh = Tổng lương − Trừ BHXH NV đóng.
+// Tổng lương = Công thực tế (tổng tháng) + Trách nhiệm + BHXH Cty đóng. Thực lĩnh = Tổng lương − BHXH Cty đóng − Trừ BHXH NV đóng (V936).
 // Tháng chưa nhập thì lấy tạm mức của tháng gần nhất trước đó (ghi rõ "theo tháng …").
 const SCF_DRIVER_PAYROLL_FIELDS=[['responsibility','1. Trách nhiệm'],['insuranceCompany','2. BHXH Cty đóng'],['insuranceEmployee','3. Trừ BHXH NV đóng']];
+// V936: 6. Đã ứng (nhập riêng từng tháng, KHÔNG lấy tạm tháng trước) và 7. Còn lại = Thực lĩnh − Đã ứng.
+const SCF_DRIVER_PAYROLL_SAVE_KEYS=[...SCF_DRIVER_PAYROLL_FIELDS.map(([key])=>key),'advance'];
+function scfDriverPayrollMonthValues(entry){const values=entry?.values||{};return entry?.carried?{...values,advance:null}:values;}
 function scfDriverPayrollEntry(rules,month,driverKey){
  const all=rules?.driverPayroll&&typeof rules.driverPayroll==='object'?rules.driverPayroll:{};
  const own=all[month]?.[driverKey];
@@ -813,15 +816,15 @@ function scfDriverPayrollEntry(rules,month,driverKey){
 }
 function scfDriverPayrollTotals(actualPay,values){
  const n=value=>value===null||value===undefined||value===''||!Number.isFinite(Number(value))?0:Number(value);
- const responsibility=n(values?.responsibility),insuranceCompany=n(values?.insuranceCompany),insuranceEmployee=n(values?.insuranceEmployee);
- const totalSalary=n(actualPay)+responsibility+insuranceCompany;
- return{actualPay:n(actualPay),responsibility,insuranceCompany,insuranceEmployee,totalSalary,netPay:totalSalary-insuranceEmployee};
+ const responsibility=n(values?.responsibility),insuranceCompany=n(values?.insuranceCompany),insuranceEmployee=n(values?.insuranceEmployee),advance=n(values?.advance);
+ const totalSalary=n(actualPay)+responsibility+insuranceCompany,netPay=totalSalary-insuranceCompany-insuranceEmployee;
+ return{actualPay:n(actualPay),responsibility,insuranceCompany,insuranceEmployee,totalSalary,netPay,advance,remaining:netPay-advance};
 }
 async function scfSaveDriverPayroll(month,driverKey,values,actor){
  if(!/^\d{4}-\d{2}$/.test(String(month||''))||!driverKey)throw Error('Chọn lái xe và tháng trước khi nhập lương.');
  const latest=window.__SCF_WORK_RULES_SERVER_OK&&window.__SCF_WORK_RULES?window.__SCF_WORK_RULES:await scfLoadWorkRules();
  const payroll={...(latest.driverPayroll||{})},monthMap={...(payroll[month]||{})};
- const clean=Object.fromEntries(SCF_DRIVER_PAYROLL_FIELDS.map(([key])=>{const v=values?.[key];return[key,v===null||v===undefined||v===''?null:Number(v)];}));
+ const clean=Object.fromEntries(SCF_DRIVER_PAYROLL_SAVE_KEYS.map(key=>{const v=values?.[key];return[key,v===null||v===undefined||v===''?null:Number(v)];}));
  monthMap[driverKey]={...clean,updatedAt:fmtDT(),updatedBy:actor||''};payroll[month]=monthMap;
  return scfSaveWorkRules({...latest,driverPayroll:payroll},{payroll:true});
 }
@@ -841,14 +844,17 @@ function ScfDriverMoneyInput({value,label,muted=false,onCommit}){
   onFocus:()=>{focused.current=true;},onChange:event=>setDraft(event.target.value),onBlur:commit,onKeyDown:event=>{if(event.key==='Enter')event.currentTarget.blur();if(event.key==='Escape'){focused.current=false;setDraft(shown);event.currentTarget.blur();}}});
 }
 function scfDriverPayrollRows({month,driverKey,actualPay,rules,onSave,fmt}){
- const entry=scfDriverPayrollEntry(rules,month,driverKey),totals=scfDriverPayrollTotals(actualPay,entry.values);
+ const entry=scfDriverPayrollEntry(rules,month,driverKey),monthValues=scfDriverPayrollMonthValues(entry),totals=scfDriverPayrollTotals(actualPay,monthValues);
  const note=entry.carried?h('small',{className:'driver-payroll-carried'},' theo tháng '+entry.fromMonth.slice(5,7)+'/'+entry.fromMonth.slice(0,4)+' – sửa để lưu cho tháng này'):null;
- const save=(key,value)=>onSave({...Object.fromEntries(SCF_DRIVER_PAYROLL_FIELDS.map(([k])=>[k,entry.values?.[k]??null])),[key]:value});
+ const save=(key,value)=>onSave({...Object.fromEntries(SCF_DRIVER_PAYROLL_SAVE_KEYS.map(k=>[k,monthValues?.[k]??null])),[key]:value});
  return[
   ...SCF_DRIVER_PAYROLL_FIELDS.map(([key,label])=>h('tr',{key:'payroll-'+key,className:'driver-payroll-row'},h('td',null,label,note),h('td',null),h('td',null),
    h('td',null,h(ScfDriverMoneyInput,{key:month+'|'+driverKey+'|'+key,value:entry.values?.[key]??null,label,muted:entry.carried,onCommit:value=>save(key,value)}),' đ'))),
   h('tr',{key:'payroll-total',className:'driver-payroll-total'},h('td',null,'4. Tổng lương',h('small',{className:'driver-payroll-formula'},' = Công thực tế + Trách nhiệm + BHXH Cty đóng')),h('td',null),h('td',null),h('td',null,fmt(totals.totalSalary)+' đ')),
-  h('tr',{key:'payroll-net',className:'driver-payroll-net'},h('td',null,'5. Thực lĩnh',h('small',{className:'driver-payroll-formula'},' = Tổng lương − Trừ BHXH NV đóng')),h('td',null),h('td',null),h('td',null,fmt(totals.netPay)+' đ'))
+  h('tr',{key:'payroll-net',className:'driver-payroll-net'},h('td',null,'5. Thực lĩnh',h('small',{className:'driver-payroll-formula'},' = Tổng lương − BHXH Cty đóng − Trừ BHXH NV đóng')),h('td',null),h('td',null),h('td',null,fmt(totals.netPay)+' đ')),
+  h('tr',{key:'payroll-advance',className:'driver-payroll-row driver-payroll-advance'},h('td',null,'6. Đã ứng'),h('td',null),h('td',null),
+   h('td',null,h(ScfDriverMoneyInput,{key:month+'|'+driverKey+'|advance',value:monthValues?.advance??null,label:'6. Đã ứng',onCommit:value=>save('advance',value)}),' đ')),
+  h('tr',{key:'payroll-remaining',className:'driver-payroll-remaining'+(totals.remaining<0?' negative':'')},h('td',null,'7. Còn lại',h('small',{className:'driver-payroll-formula'},' = Thực lĩnh − Đã ứng')),h('td',null),h('td',null),h('td',null,fmt(totals.remaining)+' đ'))
  ];
 }
 // V907: Admin xóa ảnh HĐ lái xe chụp sai (ảnh HĐ từng đơn và ảnh HĐ tổng chuyến). Chỉ Admin.
@@ -967,7 +973,7 @@ function DriverTripWorkReportTab({trips,orders,products,customers,employees,curr
     const actorId=String(currentUser.id);setExportBusy(true);setExportError('');
     try{
       await scfLoadOptionalScript('ExcelJS','./vendor/exceljs-4.4.0.min.js');
-      const workbook=scfDriverReportExcelWorkbook(window.ExcelJS,{report,month,driverName:selectedName,activeShifts,withActualPay:true,withArea:showArea,payroll:isAdminViewer?scfDriverPayrollTotals(report.total.actualPay,scfDriverPayrollEntry(workRules,month,driverKey).values):null});
+      const workbook=scfDriverReportExcelWorkbook(window.ExcelJS,{report,month,driverName:selectedName,activeShifts,withActualPay:true,withArea:showArea,payroll:isAdminViewer?scfDriverPayrollTotals(report.total.actualPay,scfDriverPayrollMonthValues(scfDriverPayrollEntry(workRules,month,driverKey))):null});
       const bytes=await workbook.xlsx.writeBuffer();
       if(window.__SCF_ACCESS_CONTEXT&&String(window.__SCF_ACCESS_CONTEXT.employeeId)!==actorId)throw Error('Tài khoản đã thay đổi. Hãy mở lại báo công.');
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));

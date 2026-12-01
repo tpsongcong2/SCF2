@@ -2217,6 +2217,8 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .driver-payroll-formula{color:var(--tx2);font-weight:500;margin-left:4px}
 .driver-payroll-total td{font-weight:700;background:#e6f2eb}
 .driver-payroll-net td{font-weight:800;background:#d7efe2;color:#0f5132;font-size:14px}
+.driver-payroll-remaining td{font-weight:800;background:#fff4d6;color:#7a5200;font-size:14px}
+.driver-payroll-remaining.negative td{color:#A32D2D}
 
 /* V907: nút PS chưa dùng được vẫn bấm được để báo lý do */
 .dm-ps-button.blocked{opacity:.6}
