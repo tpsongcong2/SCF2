@@ -290,7 +290,8 @@ function buildPrintHTMLBody(template, order, company) {
     const sxCells = (label,value) => `<td style="border:none;padding:3px 0;font-size:15px;white-space:nowrap">${label}</td><td style="border:none;padding:3px 0;text-align:center;font-size:15px">:</td><td style="border:none;padding:3px 0 3px 6px;font-size:16px;font-weight:700">${value||''}</td>`;
     const B = 'border:1px solid #333';
     const BC = B+';text-align:center';
-    const emCells = `<td style="${BC}"></td>`.repeat(isSongCong ? 2 : 10);
+    // V937/V938: SEVT1, Sông Công, Thịnh Nga – Tên hàng hẹp lại, Thực nhận rộng gấp 1,5, Kiểm tra (Đạt/Không đạt) thay bằng 1 cột Ghi chú.
+    const emCells = `<td style="${BC}"></td>`.repeat(isSongCong ? 1 : 10);
     const rows = lines.map((l,i) => `<tr style="height:42px">
       <td style="${BC};font-size:16px">${i+1}</td>
       <td style="${B};padding:2px 6px;font-size:16px">${l.productName||''}</td>
@@ -369,18 +370,18 @@ td{border:1px solid #333;padding:2px 3px;font-size:11px}
 <thead>
 <tr>
   <th class="th1" rowspan="2" style="width:3%">STT</th>
-  <th class="th1" rowspan="2" style="width:28%">Tên hàng</th>
-  <th rowspan="2" style="width:6%" class="th1">Số lượng</th>
-  <th rowspan="2" style="width:6%" class="th1">Thực nhận</th>
-  <th rowspan="2" style="width:3.5%" class="th1">ĐVT</th>
-  <th colspan="2" class="th1">Kiểm tra</th>
+  <th class="th1" rowspan="${isSongCong?1:2}" style="width:${isSongCong?25:28}%">Tên hàng</th>
+  <th rowspan="${isSongCong?1:2}" style="width:6%" class="th1">Số lượng</th>
+  <th rowspan="${isSongCong?1:2}" style="width:${isSongCong?9:6}%" class="th1">Thực nhận</th>
+  <th rowspan="${isSongCong?1:2}" style="width:3.5%" class="th1">ĐVT</th>
+  ${isSongCong ? '<th style="width:8.5%" class="th1">Ghi chú</th>' : '<th colspan="2" class="th1">Kiểm tra</th>'}
   ${isSongCong ? '' : '<th colspan="4" class="th1">Xuất đi</th><th colspan="4" class="th1">Thu về</th>'}
 </tr>
-<tr>
+${isSongCong ? '' : `<tr>
   <th style="width:3.5%" class="th2">Đạt</th>
   <th style="width:5%" class="th2">Không đạt</th>
   ${isSongCong ? '' : '<th style="width:5%" class="th2">T.trắng</th><th style="width:5%" class="th2">T.xanh</th><th style="width:3.5%" class="th2">Rổ</th><th style="width:4%" class="th2">INOX</th><th style="width:5%" class="th2">T.trắng</th><th style="width:5%" class="th2">T.xanh</th><th style="width:3.5%" class="th2">Rổ</th><th style="width:4%" class="th2">INOX</th>'}
-</tr>
+</tr>`}
 </thead>
 <tbody>${rows}</tbody>
 <tfoot>
@@ -388,7 +389,7 @@ td{border:1px solid #333;padding:2px 3px;font-size:11px}
   <td colspan="2" class="tfoot-row" style="text-align:right;border:1px solid #333;padding:4px 6px;font-size:16px;font-weight:700">Tổng</td>
   <td style="text-align:center;border:1px solid #333;padding:4px;font-size:18px;font-weight:700">${totalQty.toLocaleString('vi-VN')}</td>
   <td style="border:1px solid #333"></td>
-  <td colspan="${isSongCong ? 3 : 11}" style="border:1px solid #333"></td>
+  <td colspan="${isSongCong ? 2 : 11}" style="border:1px solid #333"></td>
 </tr>
 </tfoot>
 </table>

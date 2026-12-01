@@ -1097,6 +1097,11 @@ function tripOrderSortValue(trip,order,customers){
     ?numFmt(order?.deliveryOrder??order?.deliverySeq??order?.deliveryIndex)
     :tripDefaultPointOrder(order,customers,trip);
 }
+// V939: so giờ giao theo số phút (không so chữ: "8:00" phải trước "14:00"). Trống/lỗi xếp cuối.
+function scfDeliveryTimeMinutes(value){const m=String(value||'').trim().match(/^(\d{1,2})(?::(\d{1,2}))?/);return m?Number(m[1])*60+Number(m[2]||0):Number.MAX_SAFE_INTEGER;}
+function scfDeliveryDateNumber(value){const s=String(value||'').trim();let m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(m)return Number(m[3])*10000+Number(m[2])*100+Number(m[1]);m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);return m?Number(m[1])*10000+Number(m[2])*100+Number(m[3]):Number.MAX_SAFE_INTEGER;}
+function scfCompareDeliveryTime(a,b){const x=scfDeliveryTimeMinutes(a),y=scfDeliveryTimeMinutes(b);return x<y?-1:x>y?1:0;}
+function scfCompareOrderDeliveryMoment(a,b){const x=scfDeliveryDateNumber(a?.deliveryDate),y=scfDeliveryDateNumber(b?.deliveryDate);return (x<y?-1:x>y?1:0)||scfCompareDeliveryTime(a?.deliveryTime,b?.deliveryTime);}
 function sortTripOrdersByDeliveryOrder(trip,tripOrders,customers,valueForOrder,locationForOrder){
   const manual=tripManualOrderEnabled(trip);
   // Resolve locations once and reuse them when the trip reader caches its result.
@@ -1126,7 +1131,8 @@ function sortTripOrdersByDeliveryOrder(trip,tripOrders,customers,valueForOrder,l
       const byLocation=compareLocation(al,bl);
       if(byLocation)return byLocation;
     }
-    return String(a.deliveryTime||'').localeCompare(String(b.deliveryTime||''))||String(a.pointName||a.customer||'').localeCompare(String(b.pointName||b.customer||''),'vi');
+    // V939: cùng địa điểm thì ngày giao sớm trước, rồi giờ sớm trước (so theo phút, không so chữ).
+    return scfCompareOrderDeliveryMoment(a,b)||String(a.pointName||a.customer||'').localeCompare(String(b.pointName||b.customer||''),'vi');
   });
 }
 

@@ -61,7 +61,7 @@ function scfShiftHistoryTime(value){
   const date=new Date(value);
   return Number.isFinite(date.getTime())?date.toLocaleString('vi-VN',{timeZone:'Asia/Bangkok',hour12:false}):'Không rõ thời điểm';
 }
-function DeliveryShiftForm({s,allShifts,drivers,onSave,onClose}) {
+function DeliveryShiftForm({s,allShifts,drivers,vehicles=[],onSave,onClose}) {
   const [f,sf]=useState(s?{defaultDriverId:'',defaultDriverName:'',...s}:{id:'',name:'',area:'',timeStart:'',timeEnd:'',note:'',defaultDriverId:'',defaultDriverName:''});
   const dupId = f.id && allShifts.some(x=>x.id===f.id && x.id!==(s&&s.id));
   return h(Modal,{title:s?'Sửa ca giao hàng':'Thêm ca giao hàng',onClose},
@@ -83,6 +83,8 @@ function DeliveryShiftForm({s,allShifts,drivers,onSave,onClose}) {
       h('option',{value:''},'— Không tự động gán —'),
       drivers.map(driver=>h('option',{key:driver.id,value:driver.id},driver.name))
     )),
+    h(F,{label:'Gán xe tự động'},h('input',{value:f.defaultVehicle||'','aria-label':'Xe tự động',list:'shift-vehicle-options',placeholder:'Chọn hoặc nhập biển số — trống = không tự gán',onChange:e=>{const v=e.target.value.toUpperCase();sf(p=>({...p,defaultVehicle:v}));}})),
+    h('datalist',{id:'shift-vehicle-options'},(vehicles||[]).map(v=>h('option',{key:v,value:v}))),
     h('p',{className:'shift-driver-effective-note'},'Lái xe mới áp dụng từ thời điểm lưu ca. Giữ nguyên chuyến trước thời điểm đó, chuyến chọn lái bằng tay và chuyến đã giao cho lái xe.'),
     h(F,{label:'Ghi chú'},h('input',{value:f.note,onChange:e=>sf(p=>({...p,note:e.target.value}))})),
     h(Row,null,
@@ -91,13 +93,14 @@ function DeliveryShiftForm({s,allShifts,drivers,onSave,onClose}) {
         if(!f.name){window.showToast('Nhập tên ca!','warn');return;}
         if(dupId){window.showToast('Mã ca đã tồn tại! Vui lòng dùng mã khác.','error');return;}
         const id=(f.id||'').trim().toUpperCase()||'CA'+uid();
-        onSave({...f,id});
+        onSave({...f,id,defaultVehicle:String(f.defaultVehicle||'').trim()});
       },style:{padding:'8px 20px'}},
         h('i',{className:'ti ti-device-floppy',style:{fontSize:14}}),'Lưu ca')
     )
   );
 }
-function ShiftsTab({shifts,setShifts,employees=[],trips=[],setTrips,currentUser}) {
+function ShiftsTab({shifts,setShifts,employees=[],trips=[],setTrips,currentUser,assets=[]}) {
+  const vehicles=scfVehicleOptions({assets,shifts,trips});
   const drivers=(employees||[]).filter(e=>e.role==='driver'||employeeHasDepartment(e,'Lái xe'));
   const [modal,sm]=useState(null); const [edit,se]=useState(null); const [q,sq]=useState(''); const [sortBy,setSortBy]=useState('area');
   const[historyShiftId,setHistoryShiftId]=useState(null);
@@ -142,7 +145,7 @@ function ShiftsTab({shifts,setShifts,employees=[],trips=[],setTrips,currentUser}
         return areas.map(area=>{
           const mixed=area==='__ALL__';
           const areaRows=mixed?list:list.filter(x=>(x.area||'Chưa phân khu vực')===area);
-          const headers=mixed?['Mã ca','Tên ca','Khu vực','Giờ bắt đầu','Giờ kết thúc','Lái xe tự động','Ghi chú','']:['Mã ca','Tên ca','Giờ bắt đầu','Giờ kết thúc','Lái xe tự động','Ghi chú',''];
+          const headers=mixed?['Mã ca','Tên ca','Khu vực','Giờ bắt đầu','Giờ kết thúc','Lái xe tự động','Xe tự động','Ghi chú','']:['Mã ca','Tên ca','Giờ bắt đầu','Giờ kết thúc','Lái xe tự động','Xe tự động','Ghi chú',''];
           return h('div',{key:area,style:{marginBottom:'1.25rem'}},
           h('div',{style:{fontWeight:600,fontSize:13,color:'var(--pri3)',padding:'8px 12px',background:'var(--bg2)',borderRadius:'var(--r) var(--r) 0 0',border:'.5px solid var(--bd)',borderBottom:'none',display:'flex',alignItems:'center',gap:6}},
             h('i',{className:mixed?'ti ti-clock':'ti ti-map-pin',style:{fontSize:14,color:'var(--pri)'}}),
@@ -158,6 +161,7 @@ function ShiftsTab({shifts,setShifts,employees=[],trips=[],setTrips,currentUser}
               h('td',null,x.timeStart?h('span',{className:'badge',style:{background:'#FFF9C4',color:'#854F0B'}},x.timeStart):'—'),
               h('td',null,x.timeEnd?h('span',{className:'badge',style:{background:'#EDE9FE',color:'#5B21B6'}},x.timeEnd):'—'),
               h('td',null,x.defaultDriverName?h('span',{className:'badge',style:{background:'#E1F5EE',color:'#0F6E56'}},x.defaultDriverName):'—'),
+              h('td',null,x.defaultVehicle?h('span',{className:'badge',style:{background:'#E6F1FB',color:'#185FA5'}},x.defaultVehicle):'—'),
               h('td',null,x.note||'—'),
               h('td',null,h('div',{style:{display:'flex',gap:2}},
                 h('button',{type:'button',className:'bi','data-scf-action':'view',title:'Lịch sử lái xe tự động','aria-label':'Lịch sử lái xe tự động '+x.name,onClick:()=>setHistoryShiftId(x.id)},h('i',{className:'ti ti-history',style:{fontSize:15}})),
@@ -180,6 +184,23 @@ function ShiftsTab({shifts,setShifts,employees=[],trips=[],setTrips,currentUser}
         )):h('p',null,'Ca này chưa có lịch sử thay đổi lái xe. Lịch sử được ghi từ lần lưu tiếp theo.')
       )
     ),
-    modal==='f'&&h(DeliveryShiftForm,{s:edit,allShifts:shifts,drivers,onSave:save,onClose:()=>{sm(null);se(null);}})
+    modal==='f'&&h(DeliveryShiftForm,{vehicles,s:edit,allShifts:shifts,drivers,onSave:save,onClose:()=>{sm(null);se(null);}})
   );
+}
+
+// V939: Xe của chuyến giao hàng. Danh sách xe = tài sản nhóm "Xe ô tô" (nếu đã tải) + xe đã dùng ở ca/chuyến; vẫn cho gõ biển số mới.
+function scfVehicleOptions({assets=[],shifts=[],trips=[]}={}){
+  const set=new Set();
+  (assets||[]).forEach(a=>{const name=String(a?.name||a?.code||'').trim();if(name&&(a?.assetType==='vehicle'||a?.assetGroup==='Xe ô tô'||(!a?.assetGroup&&/^\d{5}$/.test(name))))set.add(name);});
+  (shifts||[]).forEach(s=>{const v=String(s?.defaultVehicle||'').trim();if(v)set.add(v);});
+  (trips||[]).forEach(t=>{const v=String(t?.vehicle||'').trim();if(v)set.add(v);});
+  return [...set].sort((a,b)=>a.localeCompare(b,'vi',{numeric:true}));
+}
+// Xe của chuyến: chọn tay hoặc đã chốt khi giao lái xe thì giữ; chuyến chưa giao lấy "Xe tự động" của ca giao.
+function scfTripVehicle(trip,shifts){
+  if(!trip)return '';
+  if(trip.vehicleAssignMode||String(trip.vehicle||'').trim())return String(trip.vehicle||'').trim();
+  if(trip.driverDispatchedAt||['active','completion_pending','completed','cancelled'].includes(trip.status))return '';
+  const list=shifts||[],shift=list.find(s=>String(s?.id||'')===String(trip.shiftId||''))||(trip.shiftName?list.find(s=>s?.name===trip.shiftName):null);
+  return String(shift?.defaultVehicle||'').trim();
 }

@@ -86,7 +86,7 @@ function deliveryTripRecallChange(trip,currentUser,stamp=fmtDT()){
   if(!trip?.driverDispatchedAt||trip.status!=='assigned'||trip.startTime)throw new Error('Chỉ hủy giao được chuyến chưa bắt đầu giao.');
   return {...trip,driverDispatchedAt:'',driverDispatchedBy:'',driverDispatchCancelledAt:stamp,driverDispatchCancelledBy:currentUser?.name||'',driverAcknowledgedAt:'',startTime:'',driverNotificationSentAt:'',driverNotificationRecipientId:'',updatedAt:stamp,updatedBy:currentUser?.name||''};
 }
-function deliveryTripDispatchChange(trip,orders,employees,memberIds,currentUser,stamp=fmtDT()){
+function deliveryTripDispatchChange(trip,orders,employees,memberIds,currentUser,stamp=fmtDT(),shifts=null){
   if(!trip||trip.driverDispatchedAt||!['planning','assigned'].includes(trip.status))throw new Error('Chuyến đã giao lái xe hoặc không còn ở trạng thái có thể giao.');
   if(!trip.driverId&&!trip.driverName)throw new Error('Hãy chọn lái xe cho chuyến trước.');
   const byId=(employees||[]).find(e=>String(e.id)===String(trip.driverId||''));
@@ -98,7 +98,8 @@ function deliveryTripDispatchChange(trip,orders,employees,memberIds,currentUser,
   if(!members.length)throw new Error('Chuyến chưa có đơn hợp lệ để giao lái xe.');
   const validIds=new Set(members.map(order=>String(order.id)));
   const nextTrip={...trip,driverId:driver.id,driverName:driver.name,orderIds:members.map(order=>order.id),status:'assigned',assignedAt:trip.assignedAt||stamp,
-    driverDispatchedAt:stamp,driverDispatchedBy:currentUser?.name||'',driverNotificationSentAt:stamp,driverNotificationRecipientId:driver.id,updatedAt:stamp,updatedBy:currentUser?.name||''};
+    driverDispatchedAt:stamp,driverDispatchedBy:currentUser?.name||'',driverNotificationSentAt:stamp,driverNotificationRecipientId:driver.id,updatedAt:stamp,updatedBy:currentUser?.name||'',
+    ...(shifts&&!trip.vehicleAssignMode&&!String(trip.vehicle||'').trim()?{vehicle:deliveryTripVehicle(trip,shifts),vehicleAssignMode:'auto'}:{})};
   const nextOrders=(orders||[]).map(order=>validIds.has(String(order.id))&&['pending','assigned','scheduled',''].includes(String(order.status||''))&&order.status!=='assigned'?{...order,status:'assigned'}:order);
   return{trip:nextTrip,orders:nextOrders,notification:{recipientId:driver.id,title:'Chuyến đã sẵn sàng giao',message:(trip.shiftName||trip.id)+' - '+trip.deliveryDate+' - '+members.length+' đơn',icon:'ti-bell-ringing',sourceType:'trip',sourceId:trip.id,targetPage:'trips'}};
 }
@@ -127,7 +128,7 @@ function deliveryBulkDispatchPlan(options){
   const rows=deliveryBulkDispatchRows(options),selected=new Set((options.selectedIds||[]).map(String)),changes=[],skipped=[];
   for(const row of rows){if(!selected.has(row.id))continue;
     if(row.kind!=='ready'){skipped.push(row);continue;}
-    const result=deliveryTripDispatchChange(row.trip,row.members,options.employees,row.memberIds,options.currentUser,options.stamp||fmtDT());
+    const result=deliveryTripDispatchChange(row.trip,row.members,options.employees,row.memberIds,options.currentUser,options.stamp||fmtDT(),options.shifts||null);
     changes.push({...result,before:row.trip});
   }
   return {changes,skipped};
@@ -241,13 +242,31 @@ function DeliveryTripDriverModal({trip,employees,onSave,onClose}){
     error&&h('p',{role:'alert',style:{color:'#A32D2D'}},error),
     h(Row,null,h('button',{onClick:close},saving||error?'Đóng':'Hủy'),h('button',{className:'bp',disabled:saving,onClick:save},saving?'Đang lưu…':'Lưu lái xe')));
 }
-function DeliveryOrderGroupHeader({group,count,weight,pacSummary='',onEditDriver,mobile=false,tone='green',summaryInvoiceButton,dispatchButton,printButton,onToggleDetails,detailsHidden=false}){
+// Hàm xe nằm ở delivery-shifts.js; bọc lại để trang vẫn chạy nếu tệp đó chưa nạp.
+function deliveryTripVehicle(trip,shifts){return typeof scfTripVehicle==='function'?scfTripVehicle(trip,shifts):String(trip?.vehicle||'').trim();}
+function deliveryVehicleOptions(sources){return typeof scfVehicleOptions==='function'?scfVehicleOptions(sources):[];}
+function deliveryTripVehicleEditable(trip){return !!trip&&!['completed','cancelled'].includes(trip.status);}
+function DeliveryTripVehicleModal({trip,current,vehicles,onSave,onClose}){
+  const[value,setValue]=useState(current||''),[saving,setSaving]=useState(false),[error,setError]=useState('');
+  const save=async()=>{setSaving(true);setError('');try{await onSave(trip.id,String(value||'').trim().toUpperCase());onClose();}catch(e){setError(e?.message||'Chưa đổi được xe.');setSaving(false);}};
+  return h(Modal,{title:'Chọn xe — '+(trip.shiftName||trip.id),onClose},
+    h('p',null,trip.deliveryDate+' · Xe hiện tại: '+(current||'Chưa có xe')),
+    h(F,{label:'Xe / biển số'},h('input',{'aria-label':'Xe chuyến',value,disabled:saving,list:'delivery-trip-vehicle-options',placeholder:'Chọn hoặc nhập biển số',autoFocus:true,
+      onChange:e=>setValue(e.target.value.toUpperCase()),onKeyDown:e=>{if(e.key==='Enter')save();}})),
+    h('datalist',{id:'delivery-trip-vehicle-options'},(vehicles||[]).map(v=>h('option',{key:v,value:v}))),
+    h('p',{style:{fontSize:13,color:'var(--tx2)'}},'Để trống và lưu để bỏ xe của chuyến. Xe chọn tay không bị đổi khi sửa Xe tự động của ca giao.'),
+    error&&h('p',{role:'alert',style:{color:'#A32D2D'}},error),
+    h(Row,null,h('button',{onClick:onClose},'Hủy'),h('button',{className:'bp',disabled:saving,onClick:save},saving?'Đang lưu…':'Lưu xe')));
+}
+function DeliveryOrderGroupHeader({group,count,weight,pacSummary='',onEditDriver,onEditVehicle,mobile=false,tone='green',summaryInvoiceButton,dispatchButton,printButton,onToggleDetails,detailsHidden=false}){
   const isTrip=group?.mode==='trip';
   return h('div',{className:'delivery-group-header'+(mobile?' delivery-group-header-mobile delivery-trip-tone-'+tone:'')},
     onToggleDetails&&h('button',{type:'button',className:'delivery-group-toggle','data-scf-action':'view','aria-expanded':!detailsHidden,'aria-label':(detailsHidden?'Hiện':'Ẩn')+' đơn chi tiết chuyến '+group.label,title:detailsHidden?'Hiện đơn chi tiết':'Ẩn đơn chi tiết',onClick:event=>{event.stopPropagation();onToggleDetails();}},h('i',{className:detailsHidden?'ti ti-chevron-right':'ti ti-chevron-down','aria-hidden':true})),
     h('span',{className:'delivery-group-title'},(group?.mode==='unassigned'?'⚠ ':isTrip?'🚚 Chuyến: ':'📍 Khu vực: ')+(group?.label||'')),
     isTrip&&h('span',{className:'delivery-group-driver'},h('span',null,group?.driverName?'Lái xe: '+group.driverName:'Chưa có lái'),
       onEditDriver&&h('button',{type:'button',className:'delivery-group-driver-edit','data-scf-action':'write',title:'Đổi lái xe chuyến','aria-label':'Đổi lái xe chuyến '+group.label,onClick:()=>onEditDriver(group.tripId)},h('i',{className:'ti ti-pencil'}))),
+    isTrip&&h('span',{className:'delivery-group-driver delivery-group-vehicle'},h('span',null,group?.vehicle?'Xe: '+group.vehicle:'Chưa có xe'),
+      onEditVehicle&&h('button',{type:'button',className:'delivery-group-driver-edit','data-scf-action':'write',title:'Chọn xe chuyến','aria-label':'Chọn xe chuyến '+group.label,onClick:()=>onEditVehicle(group.tripId)},h('i',{className:'ti ti-pencil'}))),
     h('span',{className:'delivery-group-summary',title:'Tổng khối lượng đặt'},count+' đơn — '+weight.toFixed(1)+' kg đặt'),
     pacSummary&&h('span',{className:'delivery-group-pac',title:'Số PAC chuyến kho vận: B bún · ST bún sợi to · P phở · BC bánh cuốn'},pacSummary),
     dispatchButton,
@@ -1837,7 +1856,7 @@ function deliveryPrintScope({orders=[],customers=[],trips=[],from='',to='',dateB
   const areaOptions=[...new Set(byTrip.map(areaFor).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'vi'));
   const byArea=byTrip.filter(o=>!area||areaFor(o)===area);
   const pointOptions=[...new Map(byArea.map(o=>[identity(o),{key:identity(o),label:(o.pointName||o.address||'Chưa có địa điểm')+(customerId?'':' · '+(o.customer||customerFor(o)?.name||''))}])).values()].sort((a,b)=>a.label.localeCompare(b.label,'vi'));
-  const filtered=byArea.filter(o=>!pointKey||identity(o)===pointKey).sort((a,b)=>dateFor(a).localeCompare(dateFor(b))||String(a.deliveryTime||'').localeCompare(String(b.deliveryTime||'')));
+  const filtered=byArea.filter(o=>!pointKey||identity(o)===pointKey).sort((a,b)=>dateFor(a).localeCompare(dateFor(b))||scfCompareDeliveryTime(a.deliveryTime,b.deliveryTime));
   return {filtered,dateFor,tripOptions:tripOptions.filter(t=>!shiftId||shiftFor(t)===shiftId),shiftOptions,areaOptions,pointOptions};
 }
 function deliveryMissingOrderReport({customers=[],orders=[],trips=[],date,group=''}){
@@ -3239,12 +3258,12 @@ function deliveryDefaultTripGroup(user){
   const name=normalizeLookupText(user?.name||'').replace(/\s+/g,' ');
   return name==='nguyen ky huong'?'dt':'samsung';
 }
-function DeliveryOrdersTab({orders,setOrders,customers,setCustomers,products,prodCats,quotes,employees,currentUser,trips,setTrips,company,prodShifts,prodShiftRules,shifts,menuHidden,setMenuHidden,printTemplateSettings,notify,onViewOrderSummary,onViewProduction,highlightOrderOnHover=true,accountingCompact=false,financeDebts,setFinanceDebts}){
+function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,products,prodCats,quotes,employees,currentUser,trips,setTrips,company,prodShifts,prodShiftRules,shifts,menuHidden,setMenuHidden,printTemplateSettings,notify,onViewOrderSummary,onViewProduction,highlightOrderOnHover=true,accountingCompact=false,financeDebts,setFinanceDebts}){
   const[modal,sm]=useState(null);const[edit,se]=useState(null);const[copyDraft,setCopyDraft]=useState(null);const[print,spr]=useState(null);const[invoiceView,setInvoiceView]=useState(null);const[historyView,setHistoryView]=useState(null);const[q,sq]=useState('');const[filter,sf]=useState('all');const[sortMode,setSortMode]=useState('trip');const _td0=fmtDate();const _ti0=_td0.split('/').reverse().join('-');
   const[dateFilterMode,setDateFilterMode]=useState('day');
   const[dateBasis,setDateBasis]=useState('trip');
   const[summaryPrintTrip,setSummaryPrintTrip]=useState(null);
-  const[driverEditTripId,setDriverEditTripId]=useState('');
+  const[driverEditTripId,setDriverEditTripId]=useState(''),[vehicleEditTripId,setVehicleEditTripId]=useState('');
   const[tripTransferOrderId,setTripTransferOrderId]=useState('');
   const deliveryDrag=useRef(null);
   const [dragTarget,setDragTarget]=useState('');
@@ -4004,6 +4023,19 @@ function DeliveryOrdersTab({orders,setOrders,customers,setCustomers,products,pro
     }
     return confirmed;
   };
+  // V939: chọn xe cho chuyến (bằng tay). Ghi lịch sử chuyến.
+  const saveGroupVehicle=async(tripId,vehicle)=>{
+    if(!canChangeTripDriver)throw new Error('Tài khoản không có quyền sửa chuyến.');
+    if(window.__SCF_ACCESS_CONTEXT?.readOnly)throw new Error('Dữ liệu đang ở chế độ chỉ xem. Hãy tải lại dữ liệu trước khi đổi xe.');
+    const trip=tripById.get(String(tripId));
+    if(!deliveryTripVehicleEditable(trip))throw new Error('Chuyến đã hoàn thành hoặc đã hủy, không đổi xe được.');
+    const before=deliveryTripVehicle(trip,shifts),stamp=fmtDT();
+    if(before===vehicle&&trip.vehicleAssignMode==='manual')return true;
+    const entry=deliveryOrderAuditEntry('Đổi xe chuyến bằng tay',currentUser,['Chuyến: '+trip.id,'Xe: '+(before||'Chưa có xe')+' → '+(vehicle||'Chưa có xe')]);
+    setTrips(prev=>prev.map(item=>String(item.id)===String(tripId)?{...item,vehicle,vehicleAssignMode:'manual',updatedAt:stamp,updatedBy:currentUser?.name||'',tripHistory:[...(item.tripHistory||[]),entry]}:item));
+    window.showToast(vehicle?'Đã chọn xe '+vehicle+' cho chuyến '+(trip.shiftName||trip.id)+'.':'Đã bỏ xe của chuyến '+(trip.shiftName||trip.id)+'.','success');
+    return true;
+  };
   const saveGroupDriver=async(tripId,driver)=>{
     if(!canChangeTripDriver)throw new Error('Tài khoản không có quyền sửa chuyến.');
     if(window.__SCF_ACCESS_CONTEXT?.readOnly)throw new Error('Dữ liệu đang ở chế độ chỉ xem. Hãy tải lại dữ liệu trước khi đổi lái xe.');
@@ -4054,7 +4086,7 @@ function DeliveryOrdersTab({orders,setOrders,customers,setCustomers,products,pro
         window.showToast('Đã hủy giao. Giữ nguyên lái xe và đơn trong chuyến; thay đổi đang được đồng bộ.','success');return;
       }
       const memberIds=orders.filter(order=>String(deliveryTripForOrder(order)?.id||'')===id&&order.status!=='cancelled').map(order=>order.id);
-      const result=deliveryTripDispatchChange(trip,orders,employees,memberIds,currentUser);
+      const result=deliveryTripDispatchChange(trip,orders,employees,memberIds,currentUser,undefined,shifts);
       const changedIds=new Set(result.orders.filter((order,index)=>order!==orders[index]).map(order=>String(order.id)));
       setTrips(previous=>previous.map(item=>String(item.id)===id?{...item,...result.trip}:item));
       if(changedIds.size)setOrders(previous=>previous.map(order=>changedIds.has(String(order.id))?{...order,status:'assigned'}:order));
@@ -4078,7 +4110,7 @@ function DeliveryOrdersTab({orders,setOrders,customers,setCustomers,products,pro
     bulkDispatchWorking.current=true;const locked=[];
     try{
       if(selectedIds.some(id=>dispatchBusy.current.has(String(id))))throw Error('Có chuyến đang được xử lý. Hãy thử lại.');
-      const plan=deliveryBulkDispatchPlan({...context,date:bulkDispatchDate,selectedIds});
+      const plan=deliveryBulkDispatchPlan({...context,shifts,date:bulkDispatchDate,selectedIds});
       if(!plan.changes.length)throw Error('Không còn chuyến sẵn sàng trong lựa chọn. Hãy kiểm tra các chuyến đã giao hoặc chưa có lái xe.');
       const changes=new Map(plan.changes.map(change=>[String(change.trip.id),change]));
       changes.forEach((_change,id)=>{dispatchBusy.current.add(id);locked.push(id);});
@@ -4390,6 +4422,7 @@ function DeliveryOrdersTab({orders,setOrders,customers,setCustomers,products,pro
           mode:'trip',
           tripId:o._effectiveTrip.id,
           imageSortTrip:o._effectiveTrip,
+          vehicle:deliveryTripVehicle(o._effectiveTrip,shifts),
           driverName:String(o._effectiveTrip.driverName||'').trim()||(o._effectiveTrip.driverId?String((employees||[]).find(e=>String(e.id)===String(o._effectiveTrip.driverId))?.name||'').trim():''),
           sortDate:tripDateObj?tripDateObj.getTime():Number.MAX_SAFE_INTEGER,
           sortShiftOrder:selectedArea==='SSTN'?(samsungRank??Number.MAX_SAFE_INTEGER):(selectedArea==='DT'?0:(shiftMeta?shiftMeta._order:Number.MAX_SAFE_INTEGER)),
@@ -4452,12 +4485,12 @@ function DeliveryOrdersTab({orders,setOrders,customers,setCustomers,products,pro
       const aSequence=configuredDeliverySequence(a),bSequence=configuredDeliverySequence(b);
       const sequenceCmp=(aSequence>0?aSequence:Number.MAX_SAFE_INTEGER)-(bSequence>0?bSequence:Number.MAX_SAFE_INTEGER);
       if(sequenceCmp!==0)return sequenceCmp;
-      const timeCmp=(a._ctx.deliveryTime||'').localeCompare(b._ctx.deliveryTime||'');
+      const timeCmp=scfCompareDeliveryTime(a._ctx.deliveryTime,b._ctx.deliveryTime);
       if(timeCmp!==0)return timeCmp;
     }
     const pointCmp=(a._ctx.pointName||'').localeCompare(b._ctx.pointName||'','vi');
     if(pointCmp!==0)return pointCmp;
-    return sortMode==='trip'?String(a.id||'').localeCompare(String(b.id||''),'vi'):(a._ctx.deliveryTime||'').localeCompare(b._ctx.deliveryTime||'');
+    return sortMode==='trip'?String(a.id||'').localeCompare(String(b.id||''),'vi'):scfCompareDeliveryTime(a._ctx.deliveryTime,b._ctx.deliveryTime);
   }),[sortableOrderMeta,sortMode,customers,trips,shifts,employees,fArea,deliverySequenceIndex]);
   const canReorderDelivery=trip=>sortMode==='trip'&&canChangeTripDriver&&!window.__SCF_ACCESS_CONTEXT?.readOnly&&deliveryTripDriverEditable(trip)&&!copyDraft;
   const dropDeliveryOrder=(event,order)=>{
@@ -5168,8 +5201,8 @@ function DeliveryOrdersTab({orders,setOrders,customers,setCustomers,products,pro
         h('tbody',null,list.length?orderTableRows.map((o,_i)=>{
           if(o._hdr){
             const photoColumn=visibleColumns.findIndex(([key])=>key==='invoice');
-            return h('tr',{key:'oh'+_i,className:'delivery-trip-tone-'+toneForGroup(o.group)},photoColumn>0?h('td',{colSpan:photoColumn,className:'delivery-group-header-cell'},h(DeliveryOrderGroupHeader,{group:o.group,...groupDetailProps(o.group),count:o.cnt,weight:o.kl,pacSummary:o.group?.mode==='trip'?tripPacSummaries.get(String(o.group.tripId))||'':'',dispatchButton:groupDispatchButton(o.group),onEditDriver:canChangeTripDriver&&deliveryTripDriverEditable(tripById.get(String(o.group.tripId)))?setDriverEditTripId:null}))
-              :h('td',{colSpan:columnCount,className:'delivery-group-header-cell'},h(DeliveryOrderGroupHeader,{group:o.group,...groupDetailProps(o.group),count:o.cnt,weight:o.kl,pacSummary:o.group?.mode==='trip'?tripPacSummaries.get(String(o.group.tripId))||'':'',dispatchButton:groupDispatchButton(o.group),summaryInvoiceButton:summaryInvoiceButton(o.group),printButton:groupPrintButton(o.group),onEditDriver:canChangeTripDriver&&deliveryTripDriverEditable(tripById.get(String(o.group.tripId)))?setDriverEditTripId:null})),
+            return h('tr',{key:'oh'+_i,className:'delivery-trip-tone-'+toneForGroup(o.group)},photoColumn>0?h('td',{colSpan:photoColumn,className:'delivery-group-header-cell'},h(DeliveryOrderGroupHeader,{group:o.group,...groupDetailProps(o.group),count:o.cnt,weight:o.kl,pacSummary:o.group?.mode==='trip'?tripPacSummaries.get(String(o.group.tripId))||'':'',dispatchButton:groupDispatchButton(o.group),onEditDriver:canChangeTripDriver&&deliveryTripDriverEditable(tripById.get(String(o.group.tripId)))?setDriverEditTripId:null,onEditVehicle:canChangeTripDriver&&deliveryTripVehicleEditable(tripById.get(String(o.group.tripId)))?setVehicleEditTripId:null}))
+              :h('td',{colSpan:columnCount,className:'delivery-group-header-cell'},h(DeliveryOrderGroupHeader,{group:o.group,...groupDetailProps(o.group),count:o.cnt,weight:o.kl,pacSummary:o.group?.mode==='trip'?tripPacSummaries.get(String(o.group.tripId))||'':'',dispatchButton:groupDispatchButton(o.group),summaryInvoiceButton:summaryInvoiceButton(o.group),printButton:groupPrintButton(o.group),onEditDriver:canChangeTripDriver&&deliveryTripDriverEditable(tripById.get(String(o.group.tripId)))?setDriverEditTripId:null,onEditVehicle:canChangeTripDriver&&deliveryTripVehicleEditable(tripById.get(String(o.group.tripId)))?setVehicleEditTripId:null})),
               photoColumn>0&&h('td',{className:'delivery-group-header-cell delivery-center-cell'},summaryInvoiceButton(o.group)),photoColumn>0&&columnCount-photoColumn-1>0&&h('td',{colSpan:columnCount-photoColumn-1,className:'delivery-group-header-cell',style:{textAlign:'right'}},groupPrintButton(o.group)));
           }
           if(groupIsHidden(groupInfoForOrder(o)))return null;
@@ -5262,7 +5295,7 @@ function DeliveryOrdersTab({orders,setOrders,customers,setCustomers,products,pro
     ),
     isMobile&&h('div',{className:'mobile-only mobile-card-list delivery-order-mobile-list'},
       list.length?orderTableRows.map((o,_i)=>{
-        if(o._hdr)return h(DeliveryOrderGroupHeader,{key:'mobile-header-'+_i,group:o.group,...groupDetailProps(o.group),count:o.cnt,weight:o.kl,pacSummary:o.group?.mode==='trip'?tripPacSummaries.get(String(o.group.tripId))||'':'',mobile:true,tone:toneForGroup(o.group),dispatchButton:groupDispatchButton(o.group),summaryInvoiceButton:summaryInvoiceButton(o.group),printButton:groupPrintButton(o.group),onEditDriver:canChangeTripDriver&&deliveryTripDriverEditable(tripById.get(String(o.group.tripId)))?setDriverEditTripId:null});
+        if(o._hdr)return h(DeliveryOrderGroupHeader,{key:'mobile-header-'+_i,group:o.group,...groupDetailProps(o.group),count:o.cnt,weight:o.kl,pacSummary:o.group?.mode==='trip'?tripPacSummaries.get(String(o.group.tripId))||'':'',mobile:true,tone:toneForGroup(o.group),dispatchButton:groupDispatchButton(o.group),summaryInvoiceButton:summaryInvoiceButton(o.group),printButton:groupPrintButton(o.group),onEditDriver:canChangeTripDriver&&deliveryTripDriverEditable(tripById.get(String(o.group.tripId)))?setDriverEditTripId:null,onEditVehicle:canChangeTripDriver&&deliveryTripVehicleEditable(tripById.get(String(o.group.tripId)))?setVehicleEditTripId:null});
         if(groupIsHidden(groupInfoForOrder(o)))return null;
         const ctx=o._ctx||orderContext(o);
         const tripMode=o.tripAssignMode==='manual'?'manual':'auto';
@@ -5293,6 +5326,7 @@ function DeliveryOrdersTab({orders,setOrders,customers,setCustomers,products,pro
       )
     ),
     summaryPrintTrip&&h(TripSummaryPrintOptions,{trip:summaryPrintTrip,onClose:()=>setSummaryPrintTrip(null),onPrint:(include,portrait,mobilePrintRoute)=>{scfPrintTripSummary(summaryPrintTrip,orders,products,customers,shifts,include,portrait,mobilePrintRoute);setSummaryPrintTrip(null);}}),
+    vehicleEditTripId&&tripById.get(String(vehicleEditTripId))&&h(DeliveryTripVehicleModal,{key:'v'+vehicleEditTripId,trip:tripById.get(String(vehicleEditTripId)),current:deliveryTripVehicle(tripById.get(String(vehicleEditTripId)),shifts),vehicles:deliveryVehicleOptions({assets,shifts,trips}),onSave:saveGroupVehicle,onClose:()=>setVehicleEditTripId('')}),
     driverEditTripId&&tripById.get(String(driverEditTripId))&&h(DeliveryTripDriverModal,{key:driverEditTripId,trip:tripById.get(String(driverEditTripId)),employees,onSave:saveGroupDriver,onClose:()=>setDriverEditTripId('')}),
     identityEdit&&h(DeliveryMobileOrderEditor,{key:identityEdit.id,order:identityEdit,customers,identityOnly:true,canEditDelivered:false,onSave:(base,draft)=>saveMobileOrder(base,draft,true),onClose:()=>setIdentityEdit(null)}),
     mobileEdit&&h(DeliveryMobileOrderEditor,{key:mobileEdit.id,order:mobileEdit,customers,canEditDelivered:canMobileEditDelivered(mobileEdit),onSave:saveMobileOrder,onClose:()=>setMobileEdit(null)}),
