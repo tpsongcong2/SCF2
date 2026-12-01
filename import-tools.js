@@ -370,11 +370,11 @@ td{border:1px solid #333;padding:2px 3px;font-size:11px}
 <thead>
 <tr>
   <th class="th1" rowspan="2" style="width:3%">STT</th>
-  <th class="th1" rowspan="${isSongCong?1:2}" style="width:${isSongCong?25:28}%">Tên hàng</th>
+  <th class="th1" rowspan="${isSongCong?1:2}" style="width:${isSevt1?20.75:isSongCong?25:28}%">Tên hàng</th>
   <th rowspan="${isSongCong?1:2}" style="width:6%" class="th1">Số lượng</th>
   <th rowspan="${isSongCong?1:2}" style="width:${isSongCong?9:6}%" class="th1">Thực nhận</th>
   <th rowspan="${isSongCong?1:2}" style="width:3.5%" class="th1">ĐVT</th>
-  ${isSongCong ? '<th style="width:8.5%" class="th1">Ghi chú</th>' : '<th colspan="2" class="th1">Kiểm tra</th>'}
+  ${isSongCong ? `<th style="width:${isSevt1?12.75:8.5}%" class="th1">Ghi chú</th>` : '<th colspan="2" class="th1">Kiểm tra</th>'}
   ${isSongCong ? '' : '<th colspan="4" class="th1">Xuất đi</th><th colspan="4" class="th1">Thu về</th>'}
 </tr>
 ${isSongCong ? '' : `<tr>

@@ -23,7 +23,7 @@ function SunsetScene(){
       h('path',{d:'M222 200 L226 172 L229 200Z',fill:'#0d1f13'}),h('ellipse',{cx:226,cy:170,rx:9,ry:13,fill:'#1a3a1a'}),
       h('path',{d:'M312 200 L316 176 L319 200Z',fill:'#0d1f13'}),h('ellipse',{cx:316,cy:174,rx:8,ry:11,fill:'#1a3a1a'}),
       h('circle',{cx:80,cy:42,r:1.5,fill:'white',opacity:.7}),h('circle',{cx:320,cy:36,r:1.8,fill:'white',opacity:.8}),
-      h('text',{x:200,y:246,textAnchor:'middle',fill:'rgba(255,200,100,.55)',fontSize:9,fontStyle:'italic'},W_CITY)
+      h('text',{x:200,y:246,textAnchor:'middle',fill:'rgba(255,200,100,.55)',fontSize:9,fontStyle:'italic'},typeof SCF_WEATHER_LOCATION!=='undefined'?SCF_WEATHER_LOCATION.name:W_CITY)
     ),
     h('div',{style:{padding:'9px 16px',borderTop:'.5px solid var(--bd)',fontSize:12,color:'var(--tx2)',textAlign:'center'}},'🌅 Chúc bạn một ngày làm việc hiệu quả!')
   );
@@ -63,9 +63,9 @@ function BirthdayVisual({name,effect='fireworks'}){
     h('div',{className:'birthday-visual-text'},'Chúc mừng sinh nhật ',name,'!')
   );
 }
-// Thời tiết Sông Công từ trang Thoitiet.vn do người dùng chọn.
+// V941: thời tiết Hà Nội từ Thoitiet.vn (máy chủ scf-auth đọc trang Hà Nội).
 // Dùng riêng cho dự báo; W_LAT/W_LON còn phục vụ cấu hình chấm công.
-const SCF_WEATHER_LOCATION={lat:21.4772,lon:105.84137,name:'Sông Công, Thái Nguyên',timezone:'Asia/Ho_Chi_Minh'};
+const SCF_WEATHER_LOCATION={lat:21.0285,lon:105.8542,name:'Hà Nội',timezone:'Asia/Ho_Chi_Minh'};
 function scfWeatherInfo(icon,description){
   const kind=String(icon||'').slice(0,2),icons={'01':'ti-sun','02':'ti-cloud','03':'ti-cloud','04':'ti-cloud','09':'ti-cloud-rain','10':'ti-cloud-rain','11':'ti-cloud-storm','13':'ti-snowflake','50':'ti-mist'};
   return [String(icon||'').endsWith('n')&&kind==='01'?'ti-moon':(icons[kind]||'ti-cloud'),description||'Chưa xác định','#64748b'];
@@ -130,7 +130,7 @@ function WeatherWidget(){
       );
     })),
     h('div',{className:'weather-source',style:{gridColumn:'1/-1',display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap',fontSize:11,color:'var(--tx2)'}},
-      h('span',null,'Nguồn: ',h('a',{href:'https://thoitiet.vn/thai-nguyen/song-cong/3-ngay-toi',target:'_blank',rel:'noopener noreferrer'},'Thoitiet.vn'),' · Tự làm mới 15 phút'),
+      h('span',null,'Nguồn: ',h('a',{href:'https://thoitiet.vn/ha-noi/3-ngay-toi',target:'_blank',rel:'noopener noreferrer'},'Thoitiet.vn'),' · Tự làm mới 15 phút'),
       h('button',{type:'button','data-scf-action':'view',disabled:loading,onClick:()=>setRetry(n=>n+1),style:{fontSize:12,padding:'5px 9px'}},h('i',{className:'ti ti-refresh'}),loading?' Đang tải…':' Làm mới')
     ),
     (error||stale)&&h('div',{role:'status',style:{gridColumn:'1/-1',fontSize:12,color:'#925400'}},error?(error+(data?' Đang hiển thị lần tải trước.':'')):'Dữ liệu thời tiết đã quá 2 giờ. Hãy bấm Làm mới.')
