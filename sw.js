@@ -1,4 +1,4 @@
-const CACHE = 'scf-v926';
+const CACHE = 'scf-v932';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,7 @@ const ASSETS = [
   './vendor/supabase.min.js?v=358',
   './vendor/react.production.min.js?v=358',
   './vendor/react-dom.production.min.js?v=358',
-  './styles.css?v=925',
+  './styles.css?v=932',
   './runtime.js?v=910',
   './storage.js?v=925',
   './android-print.js?v=860',
@@ -19,12 +19,12 @@ const ASSETS = [
   './work-schedule.js?v=923',
   './attendance-closing.js?v=925',
   './work-rules.js?v=916',
-  './helpers.js?v=920',
+  './helpers.js?v=927',
   './warehouse-orders.js?v=903',
   './defaults.js?v=602',
   './auth.js',
   './server-auth.js?v=920',
-  './templates.js?v=860',
+  './templates.js?v=927',
   './ui-common.js?v=860',
   './invoice-orientation.js?v=737',
   './invoice-orientation-store.js?v=723',
@@ -40,20 +40,20 @@ const ASSETS = [
   './attp-documents.js?v=860',
   './operations.js?v=899',
   './personnel.js?v=638',
-  './goods-inventory.js?v=885',
-  './navigation-reports.js?v=917',
-  './order-detail.js?v=874',
+  './goods-inventory.js?v=932',
+  './navigation-reports.js?v=928',
+  './order-detail.js?v=927',
   './delivery-shifts.js?v=455',
   './auth-workforce.js?v=925',
   './quotations.js',
-  './finance.js?v=702',
+  './finance.js?v=927',
   './accounting-mobile.js?v=860',
   './delivery-orders.js?v=904',
   './delivery-fast-entry.js?v=751',
   './delivery-catalog-edit.js?v=733',
   './qrcode.min.js?v=357',
   './import-tools.js?v=925',
-  './trips.js?v=926',
+  './trips.js?v=927',
   './order-labels.js?v=860',
   './accounting-print.js?v=860',
   './driver-production-link.js?v=911',
@@ -74,7 +74,7 @@ const ASSETS = [
   './permissions.js?v=925',
   './split-view.js?v=904',
   './permission-settings.js?v=925',
-  './app.js?v=926',
+  './app.js?v=932',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
@@ -87,7 +87,7 @@ const ASSETS = [
 // thật sự cần tới; tránh tải lặp toàn bộ ứng dụng và ba bản font ngay lần mở đầu.
 const PRECACHE_ASSETS = [
   './index.html',
-  './styles.css?v=925',
+  './styles.css?v=932',
   './vendor/tabler-icons.min.css?v=394'
 ];
 

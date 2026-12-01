@@ -609,7 +609,7 @@ function buildTemplateValueBag({company,order,line,lineIndex,plan,products,custo
   const orderLines=(order?.lines||[]).filter(l=>l&&(l.productId||l.productName||numFmt(l.qtyProd)||numFmt(l.qtyInvoice)));
   const qtyOrder=line?orderLineQtyForTemplate(line):0;
   const qtyInvoice=line?numFmt(line.qtyInvoice):0;
-  const qtyDelivered=line?numFmt(line.qtyDelivered):0;
+  const qtyDelivered=line?(typeof scfEffectiveDeliveredQty==='function'?scfEffectiveDeliveredQty(line,0):numFmt(line.qtyDelivered)):0;
   const lineWeight=labelMeta?.weight!=null?numFmt(labelMeta.weight):orderLineWeightForTemplate(line,products);
   const tripDate=plan?.tripDate||getOrderTripDate(order,window.__SCF_PROD_SHIFTS||[]);
   const tripShiftName=plan?.tripShiftName||trip?.shiftName||getOrderTripShiftName(order,window.__SCF_PROD_SHIFTS||[]);

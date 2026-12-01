@@ -2388,3 +2388,21 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .att-closing-figures small{color:var(--tx2);font-size:11.5px}.att-closing-figures b{font-size:17px}
 .att-closing-note{font-size:12.5px;color:var(--tx2);margin:4px 0}
 .att-closing-dispute{display:flex;flex-direction:column;gap:8px}
+
+/* V928: nhắc sửa SL giao ở Chuyến giao hàng (Báo cáo công nợ) */
+.debt-delivered-note{background:#FFFBEB;color:#92400E;border-radius:8px;padding:8px 10px;font-size:13px;margin:0 0 10px}
+
+/* V930: lịch sử chốt lại kiểm kê hàng hóa */
+.goods-history-item{border-top:1px dashed var(--bd,#ddd);padding:6px 0;font-size:13px}
+.goods-history-change{margin-left:10px;color:var(--tx2)}
+.goods-inventory-reopened{background:#FFFBEB;color:#92400E;border-radius:8px;padding:8px 10px}
+
+/* V931: nút chính bị khóa phải trông khác; khối kỳ đổi nguồn */
+.bp:disabled{opacity:.45!important;cursor:not-allowed!important}
+.goods-stale{display:flex;flex-direction:column;gap:6px}
+.goods-stale ul{margin:2px 0 2px 18px;padding:0}
+.goods-stale button{align-self:flex-start}
+
+/* V932: kỳ đã chốt có đơn đổi sau chốt — lệch tính lại */
+.goods-recalc-note{color:#92400E;font-size:11.5px}
+.goods-stale.goods-inventory-help{background:#FFFBEB;color:#92400E;border-radius:8px;padding:8px 10px}

@@ -2488,6 +2488,14 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
     if(isDriver)return isOwnTrip(trip)&&!['completed','cancelled'].includes(trip.status)&&!isDriverCompletionLocked(trip);
     return withinLimit&&!['completion_pending','completed'].includes(trip.status);
   };
+  // V926: kế toán sửa SL giao ở Chuyến giao hàng kể cả khi lái xe đã báo hoàn thành (chờ duyệt) hoặc kế toán đã duyệt,
+  // trong số ngày được sửa theo phân quyền. Chỉ mở SL giao; rổ, ghi chú, sản phẩm PS vẫn theo quy tắc cũ.
+  const canAccountingCorrectDelivered=trip=>{
+    if(!isAccounting||isDriver||!trip||trip.status==='cancelled')return false;
+    const limitDays=tripActualQtyLimitDays(currentUser);
+    return limitDays===0||tripAgeDays(trip)<limitDays;
+  };
+  const canEditDeliveredQtyForTrip=trip=>canEditQtyForTrip(trip)||canAccountingCorrectDelivered(trip);
   const canEditInvoiceQtyForTrip=trip=>canOpenTrips&&canTripAction(currentUser,'invoiceQty')&&!!trip&&!['completed','cancelled'].includes(trip.status)&&(!isDriver||(isOwnTrip(trip)&&!isDriverCompletionLocked(trip)));
   const updateInvoiceQty=(trip,orderId,lineId,lineIndex,value)=>{
     const liveTrip=trips.find(item=>String(item.id)===String(trip?.id));
@@ -2817,7 +2825,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
     setTrips(prev=>prev.map(t=>t.id===trip.id?{...t,summaryInvoiceImage:'',summaryInvoiceImageName:'',summaryInvoiceBackImage:'',summaryInvoiceBackImageName:'',summaryInvoiceUploadedAt:'',summaryInvoiceUploadedBy:'',summaryInvoiceReviewStatus:'',summaryInvoiceReviewReason:'',summaryInvoiceReviewedAt:'',summaryInvoiceReviewedBy:'',summaryInvoiceRemovedAt:fmtDT()}:t));
   };
   const updateDeliveredQty=(trip,orderId,lineId,value)=>{
-    if(!canEditQtyForTrip(trip))return;
+    if(!canEditDeliveredQtyForTrip(trip))return;
     const qty=numFmt(value);
     const currentLine=orders.find(o=>o.id===orderId)?.lines?.find(l=>l.id===lineId);
     if(!currentLine)return;
@@ -2936,7 +2944,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
           h('td',null,item.kind==='order'?'Đơn PS':'SP PS'),
           h('td',null,item.order.warehouseMerged?(item.lines[0]?.warehouseSourcePointName||item.order.pointName):(item.order.pointName||item.order.customer||'—')),
           h('td',null,item.lines.map(l=>h('div',{key:l.id},l.productName||'Sản phẩm'))),
-          h('td',null,item.lines.map(l=>h('div',{key:l.id,style:{display:'flex',alignItems:'center',gap:4}},canEditQtyForTrip(item.trip)?h(TripDeliveredQtyConfirm,{line:l,onCommit:value=>updateDeliveredQty(item.trip,item.order.id,l.id,value),style:{width:76,fontSize:12,padding:'4px 6px'}}):tripDeliveredQty(l),l.unit||''))),
+          h('td',null,item.lines.map(l=>h('div',{key:l.id,style:{display:'flex',alignItems:'center',gap:4}},canEditDeliveredQtyForTrip(item.trip)?h(TripDeliveredQtyConfirm,{line:l,onCommit:value=>updateDeliveredQty(item.trip,item.order.id,l.id,value),style:{width:76,fontSize:12,padding:'4px 6px'}}):tripDeliveredQty(l),l.unit||''))),
           h('td',null,item.kind==='order'?(item.order.additionalRequestedBy||item.order.createdBy||'—'):(item.lines[0]?.additionalProductBy||'—'),h('div',{style:{fontSize:11,color:'var(--tx2)'}},item.kind==='order'?item.order.additionalRequestedAt||'':item.lines[0]?.additionalProductAt||'')),
           h('td',null,h('div',{style:{display:'flex',gap:4,flexWrap:'wrap'}},
             h('button',{type:'button',className:'bp','data-scf-action':'write',onClick:()=>item.kind==='order'?approveAdditionalOrder(item.trip,item.order):approveAdditionalProduct(item.trip,item.order,item.lines[0])},h('i',{className:'ti ti-check'}),' Duyệt'),
@@ -2991,7 +2999,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
     invoiceInboxTripId&&(()=>{const trip=trips.find(t=>String(t.id)===String(invoiceInboxTripId));return trip&&h(InvoiceInboxModal,{trip,orders,setOrders,setTrips,currentUser,canCapture:canUploadSummaryInvoice(trip),canArrange:(isAdmin||isAccounting)&&canManageOrderInvoice&&canManageTrips&&canWrite(currentUser.role,'delivery',currentUser.permLevels)&&!['completed','cancelled'].includes(trip.status),kind:isDriver?'driver':'invoice',onClose:()=>setInvoiceInboxTripId('')});})(),
     canCreateTripImages&&modal==='images'&&h(TripImagesModal,{trips:filteredTrips.filter(trip=>trip.status!=='cancelled'),orders,products,customers,prodCats,onClose:()=>sm(null)}),
     canCreateTripImages&&fPeriod==='day'&&modal==='day-image'&&h(TripDayImageModal,{trips:filteredTrips.filter(trip=>trip.status!=='cancelled'),orders,products,customers,prodCats,date:fDate?fDate.split('-').reverse().join('/'):fmtDate(),onClose:()=>sm(null)}),
-    canUseMobileQuickUpdate&&mobileActionTrip&&modal==='quick-update'&&h(TripMobileQuickUpdateModal,{trip:mobileActionTrip,orders,customers,products,prodCats,canUploadSummaryInvoice,onSummaryInvoice:pickTripSummaryInvoice,onInvoiceInbox:trip=>{sm(null);setInvoiceInboxTripId(String(trip.id));},canEditTrip:canEditQtyForTrip,canEditInvoiceQty:canEditInvoiceQtyForTrip,onInvoiceQty:updateInvoiceQty,canAddProduct:canAddAdditionalProduct,onAddProduct:addAdditionalProduct,canAddOrder:canCreateAdditionalOrder,onAddOrder:openAdditionalOrder,onDeliveredQty:updateDeliveredQty,onInvoice:isDriver?(order,retryFile,source)=>pickDriverInvoiceImage(mobileActionTrip,order,source||'camera'):pickOrderInvoiceImage,onRetryLocalInvoice:retryLocalOrderInvoiceImage,canUploadInvoice:isDriver?canUploadDriverInvoice:()=>canManageOrderInvoice,invoiceField:isDriver?'driverInvoiceImage':'invoiceImage',invoiceStatus:isDriver?order=>order.driverInvoiceReviewStatus==='rejected'?'! HĐ LX cần tải lại':order.driverInvoiceImage?(order.driverInvoiceReviewStatus==='approved'?'✓ HĐ LX đã duyệt':'◷ HĐ LX chờ duyệt'):'○ Chưa có HĐ LX':scfInvoiceStatus,renderLineNote:(trip,order,line,index)=>lineNoteControl(trip,order,line,index,{fontSize:13,padding:'6px 8px'}),renderBasket:(trip,order,field,label)=>orderBasketControl(trip,order,field,label,canEditQtyForTrip(trip)),onClose:()=>sm(null)}),
+    canUseMobileQuickUpdate&&mobileActionTrip&&modal==='quick-update'&&h(TripMobileQuickUpdateModal,{trip:mobileActionTrip,orders,customers,products,prodCats,canUploadSummaryInvoice,onSummaryInvoice:pickTripSummaryInvoice,onInvoiceInbox:trip=>{sm(null);setInvoiceInboxTripId(String(trip.id));},canEditTrip:canEditDeliveredQtyForTrip,canEditInvoiceQty:canEditInvoiceQtyForTrip,onInvoiceQty:updateInvoiceQty,canAddProduct:canAddAdditionalProduct,onAddProduct:addAdditionalProduct,canAddOrder:canCreateAdditionalOrder,onAddOrder:openAdditionalOrder,onDeliveredQty:updateDeliveredQty,onInvoice:isDriver?(order,retryFile,source)=>pickDriverInvoiceImage(mobileActionTrip,order,source||'camera'):pickOrderInvoiceImage,onRetryLocalInvoice:retryLocalOrderInvoiceImage,canUploadInvoice:isDriver?canUploadDriverInvoice:()=>canManageOrderInvoice,invoiceField:isDriver?'driverInvoiceImage':'invoiceImage',invoiceStatus:isDriver?order=>order.driverInvoiceReviewStatus==='rejected'?'! HĐ LX cần tải lại':order.driverInvoiceImage?(order.driverInvoiceReviewStatus==='approved'?'✓ HĐ LX đã duyệt':'◷ HĐ LX chờ duyệt'):'○ Chưa có HĐ LX':scfInvoiceStatus,renderLineNote:(trip,order,line,index)=>lineNoteControl(trip,order,line,index,{fontSize:13,padding:'6px 8px'}),renderBasket:(trip,order,field,label)=>orderBasketControl(trip,order,field,label,canEditQtyForTrip(trip)),onClose:()=>sm(null)}),
     canCreateTripImages&&canMobileFeature(currentUser,'tripPrint')&&mobileActionTrip&&modal==='mobile-print'&&h(TripMobilePrintModal,{trip:mobileActionTrip,orders,customers,onPrintTrip:trip=>{sm(null);printTrip(trip);},onPrintOrder:order=>{sm(null);setPrintOrder(order);},onClose:()=>sm(null)}),
     photoDelete&&canDeleteInvoicePhotos&&(()=>{const record=photoDelete.kind==='summary'?storedTrips.find(item=>String(item.id)===String(photoDelete.id)):orders.find(item=>String(item.id)===String(photoDelete.id));
       return h(ScfAdminInvoicePhotoDialog,{key:photoDelete.kind+photoDelete.id,title:photoDelete.title,images:record?scfAdminInvoicePhotos(record,photoDelete.kind):[],onDelete:src=>deleteInvoicePhoto(photoDelete,src),onClose:()=>setPhotoDelete(null)});})(),
@@ -3004,7 +3012,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
         const tripOrders=(isOpen?sortedTripOrders(trip):tripOrderReader.orders(trip)).filter(tripOrderMatchesFilters);
         const totalW=calcTripWeight(trip);
         const completionLocked=isDriverCompletionLocked(trip);
-        const canEditTripQty=canEditQtyForTrip(trip);
+        const canEditTripQty=canEditQtyForTrip(trip),canEditTripDelivered=canEditDeliveredQtyForTrip(trip);
         return h('div',{key:trip.id,id:'trip-card-'+trip.id,className:'card notification-trip-target',style:{padding:0,overflow:'hidden',scrollMarginTop:120}},
           h('div',{className:'trip-card-head',style:{display:'flex',alignItems:'center',gap:12,padding:'1rem 1.25rem',cursor:'pointer'},onClick:()=>so(isOpen?null:trip.id)},
             h('i',{className:'ti ti-chevron-'+(isOpen?'up':'down'),style:{fontSize:16,color:'var(--tx2)',flexShrink:0}}),
@@ -3104,7 +3112,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
                     h('td',null,h('span',{style:{fontWeight:600}},o.warehouseMerged?h('div',null,(o.lines||[]).map((line,index)=>h('div',{key:line.id||index,style:{minHeight:30}},line.warehouseSourcePointName||o.pointName||'—'))):o.pointName||o.customer||'—'),o.isAdditionalTripOrder&&h('div',{className:'additional-order-status '+(o.additionalApprovalStatus||'pending')},o.additionalApprovalStatus==='approved'?'Đơn PS · Đã duyệt':'Đơn PS · Chờ KT duyệt'),canReviewTrips&&o.isAdditionalTripOrder&&o.additionalApprovalStatus==='pending'&&h('button',{className:'bi additional-order-approve',onClick:()=>approveAdditionalOrder(trip,o)},h('i',{className:'ti ti-check'}),' Duyệt đơn')),
                     h('td',null,h('div',{style:{fontSize:11,display:'grid',gap:4}},(o.lines||[]).map((l,i)=>h('div',{key:l.id||i,style:{minHeight:30,display:'flex',alignItems:'center',gap:4,...scfTripProductHighlightStyle(l.productName)}},l.productName||'Sản phẩm',l.isAdditionalProduct&&h('span',{className:'trip-product-ps-badge'+(l.psApprovalStatus==='pending'?' pending':'')},l.psApprovalStatus==='pending'?'PS · chờ duyệt':'PS'),canReviewTrips&&l.psApprovalStatus==='pending'&&h('button',{type:'button',className:'bi additional-order-approve',title:'Duyệt sản phẩm PS','data-scf-action':'write',onClick:()=>approveAdditionalProduct(trip,o,l)},h('i',{className:'ti ti-check'}),' Duyệt'))))),
                     h('td',null,h('div',{style:{display:'grid',gap:4,minWidth:104}},(o.lines||[]).map((l,i)=>h('span',{key:l.id||i,style:{minHeight:30,display:'flex',alignItems:'center',fontWeight:600,...scfTripProductHighlightStyle(l.productName)}},(isAdmin||isAccounting)&&canEditInvoiceQtyForTrip(trip)?h(TripDeliveredQtyConfirm,{line:l,field:'qtyInvoice',onCommit:value=>updateInvoiceQty(trip,o.id,l.id,i,value),style:{width:76,fontSize:12,padding:'4px 6px'}}):numFmt(l.qtyInvoice??0).toLocaleString('vi-VN')+(l.unit?' '+l.unit:''))))),
-                    h('td',null,h('div',{style:{display:'grid',gap:4,minWidth:104}},(o.lines||[]).map(l=>h('div',{key:l.id,style:{minHeight:30,display:'flex',alignItems:'center',...scfTripProductHighlightStyle(l.productName)}},canEditTripQty
+                    h('td',null,h('div',{style:{display:'grid',gap:4,minWidth:104}},(o.lines||[]).map(l=>h('div',{key:l.id,style:{minHeight:30,display:'flex',alignItems:'center',...scfTripProductHighlightStyle(l.productName)}},canEditTripDelivered
                       ?h(TripDeliveredQtyConfirm,{line:l,onCommit:value=>updateDeliveredQty(trip,o.id,l.id,value),style:{fontSize:12,padding:'4px 6px',width:76,borderColor:(l.qtyDelivered!==undefined&&numFmt(l.qtyDelivered)!==tripOrderedQty(l))?'#E0A800':'var(--bd)' }})
                       :h('span',{style:{fontWeight:600}},tripDeliveredQty(l))
                     )))),
@@ -3183,7 +3191,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
                       ),
                       h('label',{className:'trip-order-qty trip-order-delivered'},
                         h('span',null,'SL giao'),
-                        canEditTripQty
+                        canEditTripDelivered
                           ?h(TripDeliveredQtyConfirm,{line:l,onCommit:value=>updateDeliveredQty(trip,o.id,l.id,value),style:{borderColor:(l.qtyDelivered!==undefined&&numFmt(l.qtyDelivered)!==tripOrderedQty(l))?'#E0A800':'var(--bd)'}})
                           :h('b',{style:{minHeight:34,display:'flex',alignItems:'center'}},tripDeliveredQty(l))
                       ),

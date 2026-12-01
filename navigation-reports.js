@@ -2258,7 +2258,8 @@ function scfDebtOrderDelivered(order,completedOrderIds,completedTrips){
 }
 function scfDebtDeliveredQty(line,order,completedOrderIds,completedTrips){
   // Match the SL giao field, including an explicit accounting correction to zero.
-  return numFmt(line?.qtyDelivered!==undefined&&line?.qtyDelivered!==null&&line?.qtyDelivered!==''?line.qtyDelivered:(line?.qtyProd??line?.qty??line?.quantity??line?.qtyInvoice??0))||0;
+  // V927: cùng cách tính với trang Chuyến giao hàng (chưa ai nhập SL giao thì = SL đặt hiện tại).
+  return scfEffectiveDeliveredQty(line)||0;
 }
 function scfDebtDateKey(value){
   const text=String(value||'').trim();
@@ -2277,8 +2278,11 @@ function scfDebtFormatDate(value){
 function scfCanCorrectDebtQuantities(user){
   return ['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase())||employeeDepartmentIncludes(user,'Kế toán');
 }
+// V928: SL giao chỉ sửa ở trang Chuyến giao hàng; ở Báo cáo công nợ chỉ Admin sửa SL giao. SL hóa đơn giữ như cũ.
+function scfCanCorrectDebtDelivered(user){return['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase());}
 function scfCorrectDebtQuantity(orders,user,orderId,lineId,lineIndex,field,value){
   if(!scfCanCorrectDebtQuantities(user)||!['qtyInvoice','qtyDelivered'].includes(field))return orders;
+  if(field==='qtyDelivered'&&!scfCanCorrectDebtDelivered(user))return orders;
   const quantity=Number(value);
   if(String(value).trim()===''||!Number.isFinite(quantity)||quantity<0)return orders;
   const stamp=fmtDT(),actor=user?.name||'Người dùng';
@@ -2358,6 +2362,7 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
   const [debtDifferenceProductKey,setDebtDifferenceProductKey]=useState('');
   const debtExportBusy=useRef(false);
   const canCorrectQuantities=typeof setOrders==='function'&&scfCanCorrectDebtQuantities(currentUser);
+  const canCorrectDelivered=canCorrectQuantities&&scfCanCorrectDebtDelivered(currentUser);
   useEffect(()=>{
     if(!defaultCustomerId)return;
     // Người không có quyền xem tổng hợp vẫn được chọn từng khách hàng. Chỉ
@@ -2467,7 +2472,7 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
     return lines.map((line,lineIndex)=>({order,line,lineIndex}));
   });
   const qty=value=>(numFmt(value)||0).toLocaleString('vi-VN',{maximumFractionDigits:2});
-  const differenceQtyControl=(order,lines,field,total)=>!canCorrectQuantities?qty(total):h('div',{style:{display:'grid',gap:6}},
+  const differenceQtyControl=(order,lines,field,total)=>!(field==='qtyDelivered'?canCorrectDelivered:canCorrectQuantities)?qty(total):h('div',{style:{display:'grid',gap:6}},
     lines.length>1&&h('small',null,'Tổng: '+qty(total)),
     lines.map(({line,index},i)=>h('div',{key:line.id||index},lines.length>1&&h('small',null,'Dòng '+(i+1)+' '),h(TripDeliveredQtyConfirm,{line,field,style:{width:80},onCommit:value=>setOrders(previous=>scfCorrectDebtQuantity(previous,currentUser,order.warehouseOrderId||order.id,line.id,index,field,value))})))
   );
@@ -2668,6 +2673,7 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
             showDifferenceInvoices&&h(InvoiceImageSizeSelect,{value:invoiceSize,onChange:setInlineInvoiceSize})
           )
         ),
+        !canCorrectDelivered&&h('div',{className:'debt-delivered-note'},h('i',{className:'ti ti-info-circle'}),' SL đã giao sửa ở trang Chuyến giao hàng.'),
         h('div',{className:'tw'},h('table',{id:'debt-difference-invoice-table'},
           h('thead',null,h('tr',null,...['Lái xe','Ngày giao','Khách hàng','Địa điểm','Sản phẩm','ĐVT','SL hóa đơn','SL đã giao','Chênh lệch','Giờ giao','Chú ý',...(canShowInlineInvoices&&showDifferenceInvoices?['Ảnh HĐ']:[])].map(label=>h('th',{key:label},label)))),
           h('tbody',null,differenceOrders.flatMap(({order})=>(order.lines||[]).map((line,lineIndex)=>{

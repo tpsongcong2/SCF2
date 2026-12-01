@@ -53,6 +53,15 @@ function scfTripMembershipView(trips,orders){
 const fmtDate=()=>{const d=new Date();return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear()};
 const fmtDT=()=>{const d=new Date();return fmtDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const numFmt=n=>{if(n===null||n===undefined||n==='')return 0;if(typeof n==='number')return Number.isFinite(n)?n:0;const s=String(n).trim().replace(/\s+/g,'').replace(',','.');const m=s.match(/-?\d+(\.\d+)?/);return m?Number(m[0])||0:0;};
+// V927: SL giao hiệu lực — dùng chung cho Chuyến, Công nợ, Doanh thu, Chi tiết đơn, in mẫu.
+// Dòng chưa ai nhập SL giao (cờ mặc định theo SL đặt) luôn bằng SL đặt hiện tại, kể cả khi SL đặt sửa sau giờ xuất phát.
+function scfEffectiveDeliveredQty(line,emptyValue){
+  const ordered=numFmt(line?.qtyProd??line?.qty??line?.quantity??line?.qtyInvoice??0);
+  if(line?.qtyDeliveredDefault===true&&!line.deliveredAt&&!line.deliveredBy)return ordered;
+  const value=line?.qtyDelivered;
+  if(value!==undefined&&value!==null&&value!=='')return numFmt(value);
+  return emptyValue===undefined?ordered:emptyValue;
+}
 // A remainder <= 2 kg joins the last regular package, within the same order line.
 function scfLabelPackParts(total,pack,mergeSmall=true){
   const kg=Number(total),size=Number(pack);

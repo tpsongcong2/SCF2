@@ -224,7 +224,7 @@ function OrderDetailListTab({orders,setOrders,products,customers,shifts,trips,cu
       rows.push({
         orderId:o.id,lineId:l.id,date:o.deliveryDate||'',point:o.pointName||'',customer:o.customer||'',
         product:l.productName||'',unit:l.unit||'',qtyProd:numFmt(l.qtyProd)||0,qtyInvoice:numFmt(l.qtyInvoice)||0,
-        qtyDelivered:l.qtyDelivered,shift:l.shift||(lineShiftName.toLowerCase().includes('đêm')||lineShiftName.toLowerCase().includes('dem')?'night':'day'),
+        qtyDelivered:scfEffectiveDeliveredQty(l),shift:l.shift||(lineShiftName.toLowerCase().includes('đêm')||lineShiftName.toLowerCase().includes('dem')?'night':'day'),
         shiftName:lineShiftName,time:o.deliveryTime||'',prodDate:linePlan?.prodDate||'',labelDate:linePlan?.labelDate||'',
         note:l.note||o.note||'',status:o.status,prodColor:(products.find(p=>p.id===l.productId)||{}).color||'',area,
         groupKey:group.key,groupLabel:group.label,groupSortKey:group.sortKey,tripId:trip?.id||'',driverName:dispatchedDriverName(trip)
@@ -267,7 +267,9 @@ function OrderDetailListTab({orders,setOrders,products,customers,shifts,trips,cu
     if(!trip)return false;
     const limitDays=tripActualQtyLimitDays(currentUser);
     const withinLimit=limitDays===0||tripAgeDays(trip)<limitDays;
-    if(currentUser?.role==='admin'||isAccounting)return withinLimit;
+    // V926: kế toán chỉ sửa SL giao ở trang Chuyến giao hàng, không sửa ở Chi tiết đơn hàng.
+    if(isAccounting)return false;
+    if(currentUser?.role==='admin')return withinLimit;
     if(currentUser?.role==='manager')return trip.status!=='completion_pending'&&trip.status!=='completed'&&withinLimit;
     if(isDriver)return isOwnTrip(trip)&&trip.status==='active'&&!trip.driverConfirmedAt&&withinLimit;
     return false;
