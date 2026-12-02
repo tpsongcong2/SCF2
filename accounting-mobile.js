@@ -39,7 +39,8 @@ function AccountingOrdersCompact({orders,customers,products,prodCats,quotes,empl
  const selectedTrip=tripOptions.find(t=>String(t.id)===tripId)||null;
  const driverName=selectedTrip?.driverName||employees.find(e=>String(e.id)===String(selectedTrip?.driverId||''))?.name||'';
  const recalled=!!selectedTrip?.driverDispatchedAt;
- const dispatchDisabled=!canDispatchTrip||!selectedTrip||!driverName||!['planning','assigned'].includes(selectedTrip.status)||recalled&&!!selectedTrip.startTime||dispatching||!!window.__SCF_ACCESS_CONTEXT?.readOnly;
+ const adminRecall=recalled&&typeof deliveryTripCanRecall==='function'&&deliveryTripCanRecall(selectedTrip,currentUser);
+ const dispatchDisabled=!canDispatchTrip||!selectedTrip||!driverName||(!['planning','assigned'].includes(selectedTrip.status)&&!adminRecall)||recalled&&!!selectedTrip.startTime&&!adminRecall||dispatching||!!window.__SCF_ACCESS_CONTEXT?.readOnly;
  const tripMembers=(trip,items)=>items.filter(o=>o.status!=='cancelled'&&(o.tripId?String(o.tripId)===String(trip.id):o.tripAssignMode!=='manual'&&(trip.orderIds||[]).map(String).includes(String(o.id))));
  const changeDispatch=async()=>{
   if(dispatchInFlight.current||dispatchDisabled)return;dispatchInFlight.current=true;setDispatching(true);

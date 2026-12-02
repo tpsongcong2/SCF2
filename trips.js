@@ -2412,10 +2412,12 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
   };
   const cancelDispatchToDriver=trip=>{
     if(!canDispatchTrips)return;
-    if(trip?.status!=='assigned'||!trip?.driverDispatchedAt){
+    // V945: Admin hủy giao được cả chuyến lái xe đã nhận (đang giao).
+    const adminStarted=scfIsAdminUser(currentUser)&&trip?.status==='active'&&!!trip?.driverDispatchedAt;
+    if(!adminStarted&&(trip?.status!=='assigned'||!trip?.driverDispatchedAt)){
       window.showToast('Chỉ hủy được khi chuyến đã giao cho lái xe nhưng chưa bắt đầu giao.','warn');return;
     }
-    if(!window.confirm('Hủy giao chuyến này cho '+(trip.driverName||'lái xe')+'? Lái xe sẽ không còn nhìn thấy chuyến.'))return;
+    if(!window.confirm(adminStarted?((trip.driverName||'Lái xe')+' đã nhận chuyến'+(trip.startTime?' lúc '+trip.startTime:'')+'. Hủy giao? Lái xe không còn thấy chuyến; đơn đang giao chuyển về Đã xếp, đơn đã giao giữ nguyên.'):'Hủy giao chuyến này cho '+(trip.driverName||'lái xe')+'? Lái xe sẽ không còn nhìn thấy chuyến.'))return;
     const stamp=fmtDT();
     setTrips(prev=>prev.map(t=>t.id===trip.id?{
       ...t,
@@ -2424,9 +2426,10 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
       driverDispatchCancelledAt:stamp,
       driverDispatchCancelledBy:currentUser?.name||'',
       driverAcknowledgedAt:'',
-      startTime:''
+      startTime:'',
+      status:'assigned'
     }:t));
-    setOrders(prev=>prev.map(o=>(trip.orderIds||[]).includes(o.id)?{...o,status:'assigned'}:o));
+    setOrders(prev=>prev.map(o=>(trip.orderIds||[]).includes(o.id)&&!['done','cancelled','failed'].includes(o.status)?{...o,status:'assigned'}:o));
     window.showToast('Đã hủy giao lái xe. Chuyến vẫn được giữ ở danh sách đã xếp.','success');
   };
   const lineQty=l=>numFmt(l.qtyProd??l.qty??l.quantity??l.qtyInvoice??0);
@@ -3035,7 +3038,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
                 h('span',{style:{color:'var(--tx2)'}},trip.driverName||'—'),
                 h(StatusBadge,{s:trip.status}),
                 trip.driverDispatchedAt&&trip.status==='assigned'&&h('span',{className:'desktop-only badge',style:{background:'#E1F5EE',color:'#0F6E56'}},'Đã giao'),
-                canDispatchTrips&&trip.status==='assigned'&&trip.driverDispatchedAt&&h('span',{className:'mobile-only trip-mobile-dispatched-actions',onClick:e=>e.stopPropagation()},
+                canDispatchTrips&&(trip.status==='assigned'||trip.status==='active'&&scfIsAdminUser(currentUser))&&trip.driverDispatchedAt&&h('span',{className:'mobile-only trip-mobile-dispatched-actions',onClick:e=>e.stopPropagation()},
                   h('span',{className:'badge trip-mobile-dispatched-badge'},'Đã giao'),
                   h('button',{type:'button',className:'trip-mobile-cancel-dispatch','data-scf-action':'write',onClick:()=>cancelDispatchToDriver(trip)},'Hủy'),
                   h('button',{type:'button',className:'bi trip-mobile-resend',onClick:()=>resendTripNotification(trip),title:trip.driverNotificationSentAt?'Đã gửi gần nhất: '+trip.driverNotificationSentAt:'Gửi lại thông báo cho lái xe','aria-label':'Gửi lại thông báo cho lái xe'},h('i',{className:'ti ti-bell-ringing'}))
@@ -3101,7 +3104,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
             h('div',{className:'trip-card-actions',style:{display:'flex',gap:4},onClick:e=>e.stopPropagation()},
               canDispatchTrips&&['planning','assigned'].includes(trip.status)&&!trip.driverDispatchedAt&&h('button',{className:'desktop-only',onClick:()=>dispatchTripToDriver(trip),style:{fontSize:11,padding:'4px 10px',background:'#E6F1FB',color:'#185FA5',border:'none',borderRadius:4}},'Giao lái xe'),
               canDispatchTrips&&trip.status==='assigned'&&trip.driverDispatchedAt&&h('button',{className:'desktop-only',onClick:()=>resendTripNotification(trip),title:trip.driverNotificationSentAt?'Đã gửi gần nhất: '+trip.driverNotificationSentAt:'Gửi lại thông báo cho lái xe',style:{fontSize:11,padding:'4px 10px',background:'#E6F1FB',color:'#185FA5',border:'none',borderRadius:4}},h('i',{className:'ti ti-bell-ringing'}),' Gửi lại TB'),
-              canDispatchTrips&&trip.status==='assigned'&&trip.driverDispatchedAt&&h('button',{className:'desktop-only','data-scf-action':'write',onClick:()=>cancelDispatchToDriver(trip),style:{fontSize:11,padding:'4px 10px',background:'#FCEBEB',color:'#A32D2D',border:'none',borderRadius:4}},'Hủy giao LX'),
+              canDispatchTrips&&(trip.status==='assigned'||trip.status==='active'&&scfIsAdminUser(currentUser))&&trip.driverDispatchedAt&&h('button',{className:'desktop-only','data-scf-action':'write',onClick:()=>cancelDispatchToDriver(trip),style:{fontSize:11,padding:'4px 10px',background:'#FCEBEB',color:'#A32D2D',border:'none',borderRadius:4}},'Hủy giao LX'),
               canUseDriverWorkflow&&isDriver&&isOwnTrip(trip)&&trip.status==='assigned'&&!completionLocked&&h('button',{onClick:()=>acknowledgeTrip(trip),style:{fontSize:11,padding:'4px 10px',background:'#EAF3DE',color:'#3B6D11',border:'none',borderRadius:4}},'Bắt đầu giao'),
               canUseDriverWorkflow&&isDriver&&isOwnTrip(trip)&&trip.status==='active'&&!completionLocked&&h('button',{className:'desktop-only',onClick:()=>openAdditionalOrder(trip),style:{fontSize:11,padding:'4px 10px',background:'#FFF3CD',color:'#8A5A00',border:'none',borderRadius:4}},'+ Đơn phát sinh'),
               canUseDriverWorkflow&&isDriver&&isOwnTrip(trip)&&trip.status==='active'&&!completionLocked&&h('button',{onClick:()=>driverCompleteTrip(trip),style:{fontSize:11,padding:'4px 10px',background:'#E1F5EE',color:'#0F6E56',border:'none',borderRadius:4}},'Giao hoàn thành'),

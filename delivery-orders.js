@@ -82,9 +82,16 @@ function deliveryOrderCustomerEntries(order,catalog){
   }
   return [...entries.values()];
 }
+// V945: Admin hủy giao được cả chuyến lái xe đã nhận (đang giao, chưa hoàn thành). Người khác: chỉ khi lái xe chưa nhận.
+function deliveryIsAdminUser(user){return ['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase());}
+function deliveryTripCanRecall(trip,user){
+  if(!trip?.driverDispatchedAt)return false;
+  if(trip.status==='assigned'&&!trip.startTime)return true;
+  return deliveryIsAdminUser(user)&&['assigned','active'].includes(trip.status);
+}
 function deliveryTripRecallChange(trip,currentUser,stamp=fmtDT()){
-  if(!trip?.driverDispatchedAt||trip.status!=='assigned'||trip.startTime)throw new Error('Chỉ hủy giao được chuyến chưa bắt đầu giao.');
-  return {...trip,driverDispatchedAt:'',driverDispatchedBy:'',driverDispatchCancelledAt:stamp,driverDispatchCancelledBy:currentUser?.name||'',driverAcknowledgedAt:'',startTime:'',driverNotificationSentAt:'',driverNotificationRecipientId:'',updatedAt:stamp,updatedBy:currentUser?.name||''};
+  if(!deliveryTripCanRecall(trip,currentUser))throw new Error(trip?.startTime||trip?.status==='active'?'Lái xe đã nhận chuyến. Chỉ Admin được hủy giao.':'Chỉ hủy giao được chuyến chưa bắt đầu giao.');
+  return {...trip,status:'assigned',driverDispatchedAt:'',driverDispatchedBy:'',driverDispatchCancelledAt:stamp,driverDispatchCancelledBy:currentUser?.name||'',driverAcknowledgedAt:'',startTime:'',driverNotificationSentAt:'',driverNotificationRecipientId:'',updatedAt:stamp,updatedBy:currentUser?.name||''};
 }
 function deliveryTripDispatchChange(trip,orders,employees,memberIds,currentUser,stamp=fmtDT(),shifts=null){
   if(!trip||trip.driverDispatchedAt||!['planning','assigned'].includes(trip.status))throw new Error('Chuyến đã giao lái xe hoặc không còn ở trạng thái có thể giao.');
@@ -4073,15 +4080,21 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
     }
     window.showToast('Đã đổi lái xe và chuyển '+members.length+' đơn trong chuyến sang Bằng tay.','success');return true;
   };
-  const dispatchGroupTrip=tripId=>{
+  const dispatchGroupTrip=async tripId=>{
     if(!canDispatchFromOrders||window.__SCF_ACCESS_CONTEXT?.readOnly){window.showToast('Tài khoản không có quyền giao chuyến cho lái xe.','warn');return;}
     const id=String(tripId);if(dispatchBusy.current.has(id))return;
     dispatchBusy.current.add(id);
     try{
       const trip=tripById.get(id);
       if(trip?.driverDispatchedAt){
-        const recalled=deliveryTripRecallChange(trip,currentUser);
+        const started=!!trip.startTime||trip.status==='active';
+        if(started){
+          const delivered=orders.filter(order=>String(deliveryTripForOrder(order)?.id||'')===id&&order.status==='done').length;
+          if(!await window.scfConfirm((trip.driverName||'Lái xe')+' đã nhận chuyến '+(trip.shiftName||trip.id)+(trip.startTime?' lúc '+trip.startTime:'')+'. Hủy giao thì lái xe không còn thấy chuyến; đơn đang giao chuyển về Đã xếp'+(delivered?', '+delivered+' đơn đã giao giữ nguyên':'')+'. Tiếp tục?','Hủy giao chuyến lái xe đã nhận',true))return;
+        }
+        const recalled=deliveryTripRecallChange(tripById.get(id)||trip,currentUser);
         setTrips(previous=>previous.map(item=>String(item.id)===id?{...item,...recalled}:item));
+        if(started)setOrders(previous=>previous.map(order=>order.status==='delivering'&&String(deliveryTripForOrder(order)?.id||'')===id?{...order,status:'assigned'}:order));
         if(trip.driverId)notify?.({recipientId:trip.driverId,title:'Đã hủy giao chuyến',message:(trip.shiftName||trip.id)+' - '+trip.deliveryDate,icon:'ti-truck-off',sourceType:'trip',sourceId:trip.id,targetPage:'trips'});
         window.showToast('Đã hủy giao. Giữ nguyên lái xe và đơn trong chuyến; thay đổi đang được đồng bộ.','success');return;
       }
@@ -4131,11 +4144,11 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
   };
   const groupDispatchButton=group=>{
     const trip=tripById.get(String(group?.tripId||''));if(!trip||!canDispatchFromOrders)return null;
-    if(!['planning','assigned'].includes(trip.status))return null;
     const recall=!!trip.driverDispatchedAt;
-    const disabled=!!window.__SCF_ACCESS_CONTEXT?.readOnly||(!trip.driverId&&!trip.driverName)||(recall&&!!trip.startTime);
+    if(!['planning','assigned'].includes(trip.status)&&!(recall&&trip.status==='active'&&deliveryIsAdminUser(currentUser)))return null;
+    const disabled=!!window.__SCF_ACCESS_CONTEXT?.readOnly||(!trip.driverId&&!trip.driverName)||(recall&&!deliveryTripCanRecall(trip,currentUser));
     return h('button',{type:'button',className:'bs delivery-group-dispatch','data-scf-action':'write',disabled,
-      title:disabled?(trip.startTime?'Chuyến đã bắt đầu giao':'Chọn lái xe trước khi giao chuyến'):recall?'Hủy giao, giữ nguyên lái xe và đơn trong chuyến':'Giao toàn bộ chuyến cho lái xe','aria-label':(recall?'Hủy giao chuyến ':'Giao lái xe chuyến ')+(group.label||trip.id),
+      title:disabled?(trip.startTime?'Lái xe đã nhận chuyến — chỉ Admin hủy giao được':'Chọn lái xe trước khi giao chuyến'):recall?(trip.startTime||trip.status==='active'?'Lái xe đã nhận chuyến. Admin hủy giao: lái xe không còn thấy chuyến, đơn đang giao về Đã xếp':'Hủy giao, giữ nguyên lái xe và đơn trong chuyến'):'Giao toàn bộ chuyến cho lái xe','aria-label':(recall?'Hủy giao chuyến ':'Giao lái xe chuyến ')+(group.label||trip.id),
       onClick:event=>{event.stopPropagation();dispatchGroupTrip(trip.id);},
       style:{background:'transparent',color:'#143c3c',border:'1px solid #40657c',borderRadius:6,minHeight:30,padding:'4px 8px',whiteSpace:'nowrap',fontWeight:400}},h('i',{className:'ti '+(recall?'ti-truck-off':'ti-truck-delivery')}),recall?' Hủy giao':' Giao lái xe');
   };
