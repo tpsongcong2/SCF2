@@ -42,6 +42,16 @@ async function invokeScfAuth(options,timeoutMs=SCF_AUTH_REQUEST_TIMEOUT_MS){
     await new Promise(resolve=>setTimeout(resolve,700));
   }
 }
+// V947: xin máy chủ nén gzip câu trả lời lớn (giảm Egress). Máy chủ cũ bỏ qua cờ và trả JSON như trước.
+const SCF_GZIP_SUPPORTED=typeof DecompressionStream==='function'&&typeof Blob!=='undefined';
+async function scfInflateGzipBlob(data){
+  if(!SCF_GZIP_SUPPORTED||typeof Blob==='undefined'||!(data instanceof Blob))return data;
+  const head=new Uint8Array(await data.slice(0,2).arrayBuffer());
+  if(head[0]!==0x1f||head[1]!==0x8b)return data;
+  const text=await new Response(data.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  if(typeof window!=='undefined'){const s=window.__SCF_GZIP_STATS=window.__SCF_GZIP_STATS||{responses:0,packedBytes:0,rawBytes:0};s.responses++;s.packedBytes+=data.size;s.rawBytes+=text.length;}
+  return JSON.parse(text);
+}
 async function invokeScfAuthOnce(options,timeoutMs=SCF_AUTH_REQUEST_TIMEOUT_MS){
   if(!sb)throw new Error('Chưa kết nối được máy chủ xác thực.');
   const controller=new AbortController();
@@ -51,7 +61,8 @@ async function invokeScfAuthOnce(options,timeoutMs=SCF_AUTH_REQUEST_TIMEOUT_MS){
   let timer,status=0,outcome='error',server;
   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();const error=new Error('Supabase timeout — '+action+' — mã '+diagnosticId);error.code='SCF_REMOTE_TIMEOUT';reject(error);},Math.max(1000,Number(timeoutMs)||SCF_AUTH_REQUEST_TIMEOUT_MS));});
   try{
-    const result=await Promise.race([sb.functions.invoke('scf-auth',{...options,body:{...options.body,diagnosticId},signal:controller.signal}),timeout]);
+    const result=await Promise.race([sb.functions.invoke('scf-auth',{...options,body:{...options.body,diagnosticId,...(SCF_GZIP_SUPPORTED?{scfGzip:1}:{})},signal:controller.signal}),timeout]);
+    if(result&&!result.error&&result.data)result.data=await scfInflateGzipBlob(result.data);
     status=Number(result?.error?.context?.status||(!result?.error?200:0));
     server=result?.data?.diagnostic;
     if(!server&&result?.error?.context?.clone)try{server=(await result.error.context.clone().json())?.diagnostic;}catch{}
