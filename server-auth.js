@@ -331,7 +331,8 @@ function scfCollectionDelta(value,baseValue){
 let scfCollectionDeltaUnsupported=false;
 async function serverSavePermittedCollection(key,value,expectedUpdatedAt='',baseValue,requestTimeoutMs=SCF_AUTH_REQUEST_TIMEOUT_MS){
   if(!sb)throw new Error('Chưa kết nối được máy chủ dữ liệu.');
-  const changes=key==='scf_trips'&&!scfCollectionDeltaUnsupported?scfCollectionDelta(value,baseValue):null;
+  // V946: Thông báo cũng gửi phần thay đổi (cần máy chủ V946; máy chủ cũ tự quay về cách gửi toàn bộ).
+  const changes=['scf_trips','scf_notifications'].includes(key)&&!scfCollectionDeltaUnsupported?scfCollectionDelta(value,baseValue):null;
   if(changes){
     const{data,error}=await invokeScfAuth({body:{action:'save_permitted_collection',key,collectionDelta:{changes},enforceVersion:true,expectedUpdatedAt:String(expectedUpdatedAt||'')}},requestTimeoutMs);
     if(!error&&data?.ok&&data.delta===true){
