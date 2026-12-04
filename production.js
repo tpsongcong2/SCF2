@@ -83,21 +83,42 @@ function scfProductionOrderGroupResolver(trips,customers){
     return scfProductionAreaGroup(order?.area||pointArea(order||{}));
   };
 }
-// V952: một công tắc 3 chế độ, bấm để chuyển vòng Tất cả → Samsung → Điềm Thụy → Tất cả.
-const SCF_PRODUCTION_TRIP_GROUPS=[['all','Tất cả'],['samsung','Samsung'],['dt','Điềm Thụy']];
+// V952: công tắc xoay vòng. V955: thứ tự Tất cả KV → Điềm Thụy → Samsung; thêm công tắc Xưởng.
+const SCF_PRODUCTION_TRIP_GROUPS=[['all','Tất cả KV'],['dt','Điềm Thụy'],['samsung','Samsung']];
+const SCF_PRODUCTION_WORKSHOP_CYCLE=[['all','Cả xưởng'],['bun','Xưởng Bún'],['banh','Xưởng Bánh'],['bot','Xưởng Bột']];
+// V956: ai vào được Tổng hợp SX đều thấy công tắc Xưởng; quyền theo từng chế độ (productionWorkshops).
+// Mặc định Cả xưởng, Xưởng Bún, Xưởng Bánh; Xưởng Bột tắt. Admin đủ cả 4. (Giống scfNormalizeProductionWorkshops trong permission-settings.js.)
+function scfProductionWorkshopAccess(user){
+  const admin=['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase());
+  const raw=user?.productionWorkshops,defaults={all:true,bun:true,banh:true,bot:false};
+  return Object.fromEntries(Object.keys(defaults).map(key=>[key,admin?true:raw&&typeof raw==='object'&&key in raw?raw[key]===true:defaults[key]]));
+}
+function scfProductionAllowedWorkshops(user){
+  const access=scfProductionWorkshopAccess(user);
+  return SCF_PRODUCTION_WORKSHOP_CYCLE.filter(([key])=>access[key]);
+}
+function ProductionCycleSwitch({options,value,onChange,name,className,knobRight}){
+  const index=Math.max(0,options.findIndex(([key])=>key===value));
+  const [key,label]=options[index],[nextKey,nextLabel]=options[(index+1)%options.length];
+  const right=knobRight?knobRight(key):false;
+  return h('button',{type:'button',className:'trip-summary-group-toggle production-cycle-toggle '+className+' '+(key==='all'?'off':key),'data-scf-action':'view','data-group':key,
+    'aria-label':name+': '+label+'. Bấm để chuyển sang '+nextLabel,title:'Bấm để chuyển sang '+nextLabel,onClick:()=>onChange(nextKey)},
+    right?[h('span',{key:'t'},label),h('span',{key:'k',className:'knob'})]:[h('span',{key:'k',className:'knob'}),h('span',{key:'t'},label)]);
+}
 function ProductionTripGroupSwitch({value,onChange}){
-  const index=Math.max(0,SCF_PRODUCTION_TRIP_GROUPS.findIndex(([key])=>key===value));
-  const [key,label]=SCF_PRODUCTION_TRIP_GROUPS[index],[nextKey,nextLabel]=SCF_PRODUCTION_TRIP_GROUPS[(index+1)%SCF_PRODUCTION_TRIP_GROUPS.length];
-  return h('button',{type:'button',className:'trip-summary-group-toggle production-trip-group-toggle '+(key==='all'?'off':key),'data-scf-action':'view','data-group':key,
-    'aria-label':'Nhóm chuyến: '+label+'. Bấm để chuyển sang '+nextLabel,title:'Bấm để chuyển sang '+nextLabel,onClick:()=>onChange(nextKey)},
-    key==='dt'?[h('span',{key:'t'},label),h('span',{key:'k',className:'knob'})]:[h('span',{key:'k',className:'knob'}),h('span',{key:'t'},label)]);
+  return h(ProductionCycleSwitch,{options:SCF_PRODUCTION_TRIP_GROUPS,value,onChange,name:'Khu vực chuyến',className:'production-trip-group-toggle',knobRight:key=>key==='dt'});
+}
+function ProductionWorkshopSwitch({options=SCF_PRODUCTION_WORKSHOP_CYCLE,value,onChange}){
+  return h(ProductionCycleSwitch,{options,value,onChange,name:'Xưởng sản xuất',className:'production-workshop-toggle',knobRight:key=>key!=='all'});
 }
 function scfClosingGroupSafe(group){const n=String(group||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();return n==='ca dem'?'night':n==='ca chieu'?'afternoon':'';}
 function scfProductionShortShiftName(name){return String(name||'').replace(/^Ca\s+/i,'').replace(/^./,letter=>letter.toLocaleUpperCase('vi-VN'));}
 function scfProductionShiftChoices(rules){
-  const choices=[{value:'all',label:'Tất cả'}],seen=new Set();
+  // V955: "Tất cả CA"; tạm ẩn Ca sáng sớm / Ca sáng muộn khỏi danh sách chọn (vẫn tính trong Tất cả CA).
+  const choices=[{value:'all',label:'Tất cả CA'}],seen=new Set();
   for(const rule of rules){
     const group=normalizeLookupText(rule.group||'');
+    if(group==='ca sang')continue;
     const option=group==='ca dem'?{value:'__group_night',label:'Đêm',major:true}:group==='ca chieu'?{value:'__group_afternoon',label:'Chiều',major:true}:null;
     if(option&&!seen.has(option.value)){choices.push(option);seen.add(option.value);}
     choices.push({value:rule.id,label:scfProductionShortShiftName(rule.name)});
@@ -293,7 +314,11 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
   const[shift,setShift]=useState(initialPeriod.shift);
   // V904: ô Tổng hợp SX nhảy theo ngày SX của ngày giao đang liên kết.
   if(typeof useScfSplitDate==='function')useScfSplitDate('prod',scfSplitIso(date),iso=>setDate(vnDateFromISO(iso)));
-  const[workshop,setWorkshop]=useState('all');
+  // V956: công tắc Xưởng xoay qua các chế độ được cấp; mở lên ở chế độ đầu tiên được cấp (thường là Cả xưởng).
+  const allowedWorkshops=scfProductionAllowedWorkshops(currentUser),allowedWorkshopKeys=allowedWorkshops.map(([key])=>key);
+  const[workshopChoice,setWorkshop]=useState(()=>allowedWorkshopKeys[0]||'__none__');
+  const workshop=allowedWorkshopKeys.includes(workshopChoice)?workshopChoice:(allowedWorkshopKeys[0]||'__none__');
+  const changeWorkshop=value=>{setWorkshop(value);onClosingWorkshopChange?.(['banh','bot'].includes(value)?value:'bun');};
   // V951: công tắc nhóm chuyến. V953: mỗi lần mở luôn là Tất cả (không nhớ lựa chọn); chỉ bấm mới chuyển Samsung / Điềm Thụy.
   // Không có quyền hoặc đang xem bản lưu thì luôn là Tất cả.
   const canTripGroup=!snapshotReadOnly&&canUseProductionTripGroup(currentUser);
@@ -396,7 +421,8 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
   const prodOrder=Object.fromEntries(products.map((p,i)=>[p.id,i]));
   const sortByProdOrder=(a,b)=>scfProductionProductGroupRank(a)-scfProductionProductGroupRank(b)||(prodOrder[a.productId]??9999)-(prodOrder[b.productId]??9999);
   const timedRows=React.useMemo(()=>{const allocated=scfProductionAllocateStock(builtRows,stockByProductId,rules,stockClock);return builtRows.map(row=>{const item={...row,stockMetrics:allocated.get(row)};return {...item,display:scfProductionProductDisplay({...item,rows:[item]})};});},[builtRows,stock,rules,stockClock]);
-  const rows=timedRows.filter(r=>scfProductionShiftMatches(r,shift)&&(workshop==='all'||scfProductionWorkshop(r.productName)===workshop));
+  // V955: Tổng hợp SX chỉ tính thành phẩm; hàng hóa (bánh chưng, quẩy…) không hiện.
+  const rows=timedRows.filter(r=>!r.goods&&scfProductionShiftMatches(r,shift)&&(workshop==='all'||scfProductionWorkshop(r.productName)===workshop));
   const unknownRule={id:'unknown',name:'Chưa xác định',group:'Chưa xác định',start:'',end:'',color:'#F1EFE8',textColor:'#5F5E5A'};
   const shiftGroups=[...rules,unknownRule].map(rule=>({rule,rows:rows.filter(r=>r.shift===rule.id).sort(sortByProdOrder)})).filter(g=>g.rows.length);
   const sumActualRows=list=>list.reduce((sum,r)=>sum+numFmt(readActualQty(r.prodDate,r.shift,r.productId)),0);
@@ -440,7 +466,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
   });
   const majorGroups=majorGroupOrder.map(name=>majorGroupMap[name]).filter(Boolean);
 
-  const workshopLabel=workshop==='bun'?'Xưởng bún':workshop==='banh'?'Xưởng bánh':workshop==='bot'?'Xưởng bột gạo':'Tất cả xưởng';
+  const workshopLabel=workshop==='bun'?'Xưởng bún':workshop==='banh'?'Xưởng bánh':workshop==='bot'?'Xưởng bột gạo':workshop==='__none__'?'Chưa được cấp xưởng':'Cả xưởng';
   const selectedShiftLabel=scfProductionShiftChoices(rules).find(choice=>choice.value===shift)?.label||'Chưa xác định';
   const tripGroupLabel=tripGroup==='dt'?'Điềm Thụy':tripGroup==='samsung'?'Samsung':'';
   const scopeLabel=workshopLabel+' · '+selectedShiftLabel+(tripGroupLabel?' · '+tripGroupLabel:'');
@@ -474,7 +500,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
         h(F,{label:'Ngày – ca sản xuất'},h('div',{className:'production-date-shift','aria-label':'Lọc ngày và ca sản xuất'},
         h('input',{type:'date','aria-label':'Ngày sản xuất',disabled:snapshotReadOnly,value:toIsoDate(date),onChange:e=>setDate(vnDateFromISO(e.target.value)||''),placeholder:'DD/MM/YYYY'}),
         h(ProductionShiftFilter,{value:shift,rules,onChange:setShift}))),
-        /* V954: bỏ chữ Xưởng sản xuất */h('div',{className:'fl production-workshop-field'},h('label',{className:'production-workshop-spacer','aria-hidden':true},'\u00a0'),h('div',{className:'production-workshop-print'},canTripGroup&&h(ProductionTripGroupSwitch,{value:tripGroup,onChange:changeTripGroup}),h('select',{'aria-label':'Xưởng sản xuất',value:workshop,onChange:event=>{setWorkshop(event.target.value);onClosingWorkshopChange?.(['banh','bot'].includes(event.target.value)?event.target.value:'bun');}},h('option',{value:'all'},'Tất cả xưởng'),h('option',{value:'bun'},'Xưởng bún'),h('option',{value:'banh'},'Xưởng bánh · Phở, bánh cuốn'),h('option',{value:'bot'},'Xưởng bột gạo')),h('button',{type:'button',className:'bp production-mobile-print','data-scf-action':'view','aria-label':'In đơn sản xuất tổng',title:'In đơn sản xuất tổng',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}))))
+        /* V954: bỏ chữ Xưởng sản xuất */h('div',{className:'fl production-workshop-field'},h('label',{className:'production-workshop-spacer','aria-hidden':true},'\u00a0'),h('div',{className:'production-workshop-print'},canTripGroup&&h(ProductionTripGroupSwitch,{value:tripGroup,onChange:changeTripGroup}),allowedWorkshops.length?h(ProductionWorkshopSwitch,{options:allowedWorkshops,value:workshop,onChange:changeWorkshop}):h('span',{className:'trip-summary-group-toggle production-cycle-toggle production-workshop-toggle off','aria-label':'Chưa được cấp xưởng nào'},h('span',{className:'knob'}),h('span',null,'Chưa cấp xưởng')),h('button',{type:'button',className:'bp production-mobile-print','data-scf-action':'view','aria-label':'In đơn sản xuất tổng',title:'In đơn sản xuất tổng',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}))))
 
       )
     ),

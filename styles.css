@@ -2511,3 +2511,12 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 @media(max-width:768px){.production-workshop-print .production-trip-group-toggle{min-width:104px;height:44px;font-size:12.5px;gap:6px}.production-workshop-print .production-trip-group-toggle .knob{width:26px;height:26px}}
 /* V954: bỏ nhãn Xưởng sản xuất; máy tính giữ khoảng trống cho thẳng hàng, điện thoại bỏ hẳn */
 @media(max-width:768px){.production-summary-filters .production-workshop-spacer{display:none!important}}
+/* V955: công tắc Xưởng xoay vòng (Cả xưởng → Bún → Bánh → Bột) */
+.production-workshop-print .production-cycle-toggle{margin-left:0;height:42px;font-size:13px}
+.production-workshop-print .production-workshop-toggle{flex:1 1 auto;min-width:0;justify-content:space-between;padding-left:6px;padding-right:6px}
+.production-workshop-print .production-workshop-toggle.off{background:#c8d1ce;color:#33463f!important;padding-right:14px}
+.production-workshop-print .production-workshop-toggle.bun{background:#0F766E;padding-left:14px}
+.production-workshop-print .production-workshop-toggle.banh{background:#B7791F;padding-left:14px}
+.production-workshop-print .production-workshop-toggle.bot{background:#8B5E3C;padding-left:14px}
+.production-workshop-print .production-trip-group-toggle.samsung{padding-right:14px}
+@media(max-width:768px){.production-workshop-print .production-cycle-toggle{height:44px;font-size:12.5px;gap:6px}.production-workshop-print .production-cycle-toggle .knob{width:26px;height:26px}.production-workshop-print .production-trip-group-toggle{min-width:112px}}
