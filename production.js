@@ -83,13 +83,14 @@ function scfProductionOrderGroupResolver(trips,customers){
     return scfProductionAreaGroup(order?.area||pointArea(order||{}));
   };
 }
+// V952: một công tắc 3 chế độ, bấm để chuyển vòng Tất cả → Samsung → Điềm Thụy → Tất cả.
+const SCF_PRODUCTION_TRIP_GROUPS=[['all','Tất cả'],['samsung','Samsung'],['dt','Điềm Thụy']];
 function ProductionTripGroupSwitch({value,onChange}){
-  const on=value==='samsung'||value==='dt';
-  return h('div',{className:'production-trip-group',role:'group','aria-label':'Lọc nhóm Samsung / Điềm Thụy'},
-    h('span',{className:'production-trip-group-label'},'Nhóm chuyến'),
-    h('button',{type:'button',className:'production-trip-group-all'+(on?'':' on'),'data-scf-action':'view','aria-pressed':!on,onClick:()=>onChange('all')},'Tất cả'),
-    h('button',{type:'button',className:'trip-summary-group-toggle production-trip-group-toggle '+(value==='dt'?'dt':value==='samsung'?'samsung':'off'),'data-scf-action':'view','aria-label':'Đổi nhóm Samsung / Điềm Thụy','aria-pressed':value==='dt',title:on?'Bấm để đổi nhóm':'Bấm để chỉ xem Samsung',onClick:()=>onChange(value==='samsung'?'dt':'samsung')},
-      value==='dt'?[h('span',{key:'t'},'Điềm Thụy'),h('span',{key:'k',className:'knob'})]:[h('span',{key:'k',className:'knob'}),h('span',{key:'t'},'Samsung')]));
+  const index=Math.max(0,SCF_PRODUCTION_TRIP_GROUPS.findIndex(([key])=>key===value));
+  const [key,label]=SCF_PRODUCTION_TRIP_GROUPS[index],[nextKey,nextLabel]=SCF_PRODUCTION_TRIP_GROUPS[(index+1)%SCF_PRODUCTION_TRIP_GROUPS.length];
+  return h('button',{type:'button',className:'trip-summary-group-toggle production-trip-group-toggle '+(key==='all'?'off':key),'data-scf-action':'view','data-group':key,
+    'aria-label':'Nhóm chuyến: '+label+'. Bấm để chuyển sang '+nextLabel,title:'Bấm để chuyển sang '+nextLabel,onClick:()=>onChange(nextKey)},
+    key==='dt'?[h('span',{key:'t'},label),h('span',{key:'k',className:'knob'})]:[h('span',{key:'k',className:'knob'}),h('span',{key:'t'},label)]);
 }
 function scfClosingGroupSafe(group){const n=String(group||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();return n==='ca dem'?'night':n==='ca chieu'?'afternoon':'';}
 function scfProductionShortShiftName(name){return String(name||'').replace(/^Ca\s+/i,'').replace(/^./,letter=>letter.toLocaleUpperCase('vi-VN'));}
@@ -293,11 +294,13 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
   // V904: ô Tổng hợp SX nhảy theo ngày SX của ngày giao đang liên kết.
   if(typeof useScfSplitDate==='function')useScfSplitDate('prod',scfSplitIso(date),iso=>setDate(vnDateFromISO(iso)));
   const[workshop,setWorkshop]=useState('all');
-  // V951: công tắc nhóm chuyến (nhớ lựa chọn trên máy). Không có quyền hoặc đang xem bản lưu thì luôn là Tất cả.
+  // V951: công tắc nhóm chuyến. V953: mỗi lần mở luôn là Tất cả (không nhớ lựa chọn); chỉ bấm mới chuyển Samsung / Điềm Thụy.
+  // Không có quyền hoặc đang xem bản lưu thì luôn là Tất cả.
   const canTripGroup=!snapshotReadOnly&&canUseProductionTripGroup(currentUser);
-  const[tripGroupChoice,setTripGroupChoice]=useState(()=>{try{const saved=localStorage.getItem('scf_prod_trip_group');return ['samsung','dt'].includes(saved)?saved:'all';}catch{return 'all';}});
+  const[tripGroupChoice,setTripGroupChoice]=useState('all');
+  useEffect(()=>{try{localStorage.removeItem('scf_prod_trip_group');}catch{}},[]);
   const tripGroup=canTripGroup?tripGroupChoice:'all';
-  const changeTripGroup=value=>{setTripGroupChoice(value);try{localStorage.setItem('scf_prod_trip_group',value);}catch{}};
+  const changeTripGroup=value=>setTripGroupChoice(value);
   const canEditActual=!snapshotReadOnly&&canWrite(currentUser?.role,'prodsummary',currentUser?.permLevels);
   const showShiftWeight=canViewProductionShiftWeight(currentUser);
   const showSourceOrders=canViewProductionSourceOrders(currentUser);
@@ -471,10 +474,9 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
         h(F,{label:'Ngày – ca sản xuất'},h('div',{className:'production-date-shift','aria-label':'Lọc ngày và ca sản xuất'},
         h('input',{type:'date','aria-label':'Ngày sản xuất',disabled:snapshotReadOnly,value:toIsoDate(date),onChange:e=>setDate(vnDateFromISO(e.target.value)||''),placeholder:'DD/MM/YYYY'}),
         h(ProductionShiftFilter,{value:shift,rules,onChange:setShift}))),
-        h(F,{label:'Xưởng sản xuất'},h('div',{className:'production-workshop-print'},h('select',{'aria-label':'Xưởng sản xuất',value:workshop,onChange:event=>{setWorkshop(event.target.value);onClosingWorkshopChange?.(['banh','bot'].includes(event.target.value)?event.target.value:'bun');}},h('option',{value:'all'},'Tất cả xưởng'),h('option',{value:'bun'},'Xưởng bún'),h('option',{value:'banh'},'Xưởng bánh · Phở, bánh cuốn'),h('option',{value:'bot'},'Xưởng bột gạo')),h('button',{type:'button',className:'bp production-mobile-print','data-scf-action':'view','aria-label':'In đơn sản xuất tổng',title:'In đơn sản xuất tổng',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}))))
+        /* V954: bỏ chữ Xưởng sản xuất */h('div',{className:'fl production-workshop-field'},h('label',{className:'production-workshop-spacer','aria-hidden':true},'\u00a0'),h('div',{className:'production-workshop-print'},canTripGroup&&h(ProductionTripGroupSwitch,{value:tripGroup,onChange:changeTripGroup}),h('select',{'aria-label':'Xưởng sản xuất',value:workshop,onChange:event=>{setWorkshop(event.target.value);onClosingWorkshopChange?.(['banh','bot'].includes(event.target.value)?event.target.value:'bun');}},h('option',{value:'all'},'Tất cả xưởng'),h('option',{value:'bun'},'Xưởng bún'),h('option',{value:'banh'},'Xưởng bánh · Phở, bánh cuốn'),h('option',{value:'bot'},'Xưởng bột gạo')),h('button',{type:'button',className:'bp production-mobile-print','data-scf-action':'view','aria-label':'In đơn sản xuất tổng',title:'In đơn sản xuất tổng',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}))))
 
-      ),
-      canTripGroup&&h(ProductionTripGroupSwitch,{value:tripGroup,onChange:changeTripGroup})
+      )
     ),
     h('button',{type:'button',className:'bp production-summary-print','data-scf-action':'view',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}),' In đơn sản xuất tổng'),
     rows.length>0&&h('div',{className:'production-mobile-only production-unified-summary'},

@@ -2505,3 +2505,9 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .product-customer-names-deleted summary{cursor:pointer;color:#7a2d2d}
 .product-customer-names-deleted .order-history-list{margin-top:8px}
 .product-customer-names-history-row>td{width:auto!important}
+/* V952: công tắc 3 chế độ nằm bên trái ô Xưởng */
+.production-workshop-print .production-trip-group-toggle{margin-left:0;flex:0 0 auto;height:42px;min-width:118px;font-size:13px}
+.production-workshop-print .production-trip-group-toggle.off{background:#c8d1ce;color:#33463f!important;padding-right:14px}
+@media(max-width:768px){.production-workshop-print .production-trip-group-toggle{min-width:104px;height:44px;font-size:12.5px;gap:6px}.production-workshop-print .production-trip-group-toggle .knob{width:26px;height:26px}}
+/* V954: bỏ nhãn Xưởng sản xuất; máy tính giữ khoảng trống cho thẳng hàng, điện thoại bỏ hẳn */
+@media(max-width:768px){.production-summary-filters .production-workshop-spacer{display:none!important}}
