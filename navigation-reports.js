@@ -2072,147 +2072,147 @@ function SyncDataReportTab(){
   );
 }
 
-function SupabaseUsageReportTab({employees,materials,assets,prodCats,products,customers,areas,workcats,tasks,nccs,purchases,goodsPurchases,quotes,orders,trips,attendance,advances,rewards,employeeErrors,employeeUniforms,leaves,depts,shifts,prodShifts,prodShiftRules,prodOrders,stock,company}) {
-  const [maintenanceVehicle,setMaintenanceVehicle]=useState([]);
-  const [maintenanceMachine,setMaintenanceMachine]=useState([]);
-  const [serverUsage,setServerUsage]=useState(null);
-  const [usageLoading,setUsageLoading]=useState(true);
-  const [usageError,setUsageError]=useState('');
-  const loadUsage=async()=>{
-    setUsageLoading(true);setUsageError('');
-    try{setServerUsage(await serverLoadSupabaseUsage());}
-    catch(error){setUsageError(error?.message||'Không tải được số liệu Supabase.');}
-    finally{setUsageLoading(false);}
+// V948: Báo cáo dung lượng & hạn mức Supabase — đủ chỉ tiêu gói, dự báo cuối kỳ, cảnh báo tăng đột biến.
+// Không tải toàn bộ dữ liệu app về máy nữa (trước V948 trang này tải ~26 MB mỗi lần mở): dung lượng từng nhóm do máy chủ đo.
+function SupabaseUsageReportTab(){
+  const[usage,setUsage]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+  const[form,setForm]=useState(null),[saving,setSaving]=useState(false),[showQuota,setShowQuota]=useState(false);
+  const load=async()=>{
+    setLoading(true);setError('');
+    try{
+      const cycleProbe=scfUsageCycle((usage?.settings?.cycleDay)||8);
+      const next=await serverLoadSupabaseUsage({since:new Date(cycleProbe.start).toISOString()});
+      setUsage(next);
+    }catch(e){setError(e?.message||'Không tải được số liệu Supabase.');}
+    finally{setLoading(false);}
   };
-  useEffect(()=>{
-    let active=true;
-    Promise.all([dbGet('scf_maint_vehicle',[]),dbGet('scf_maint_machine',[])]).then(([vehicle,machine])=>{
-      if(active){setMaintenanceVehicle(vehicle||[]);setMaintenanceMachine(machine||[]);}
-    }).catch(()=>{});
-    return()=>{active=false;};
-  },[]);
-  useEffect(()=>{loadUsage();},[]);
-  const sizeOf=v=>new Blob([JSON.stringify(v??null)]).size;
-  const rows=[
-    ['employees','Nhân viên',employees],
-    ['company','Thông tin công ty',company],
-    ['materials','Nguyên vật liệu',materials],
-    ['assets','Danh mục tài sản',assets],
-    ['prodCats','Danh mục SP',prodCats],
-    ['products','Sản phẩm',products],
-    ['customers','Khách hàng',customers],
-    ['areas','Khu vực',areas],
-    ['workcats','Công việc',workcats],
-    ['tasks','Giao việc',tasks],
-    ['nccs','Nhà cung cấp',nccs],
-    ['purchases','Đơn mua hàng NVL',purchases],
-    ['goodsPurchases','Đơn mua hàng hàng hóa',goodsPurchases],
-    ['maintenanceVehicle','Bảo dưỡng xe',maintenanceVehicle],
-    ['maintenanceMachine','Bảo dưỡng máy',maintenanceMachine],
-    ['quotes','Báo giá',quotes],
-    ['orders','Đơn giao hàng',orders],
-    ['trips','Chuyến giao hàng',trips],
-    ['attendance','Chấm công',attendance],
-    ['advances','Ứng lương',advances],
-    ['rewards','Thưởng phạt',rewards],
-    ['employeeErrors','Lỗi nhân viên',employeeErrors],
-    ['employeeUniforms','Cấp đồng phục',employeeUniforms],
-    ['leaves','Xin nghỉ',leaves],
-    ['depts','Bộ phận',depts],
-    ['shifts','Ca giao hàng',shifts],
-    ['prodShifts','Ca sản xuất',prodShifts],
-    ['prodShiftRules','Quy tắc ca SX',prodShiftRules],
-    ['prodOrders','Đơn sản xuất',prodOrders],
-    ['stock','Tồn kho',stock],
-  ].map(([key,label,val])=>({key,label,count:Array.isArray(val)?val.length:(val?1:0),bytes:sizeOf(val)})).sort((a,b)=>b.bytes-a.bytes);
-  const totalBytes=rows.reduce((s,r)=>s+r.bytes,0);
-  const fmtBytes=n=>{
-    const abs=Math.abs(n);
-    if(abs>=1024*1024*1024) return (n/1024/1024/1024).toFixed(2)+' GB';
-    if(abs>=1024*1024) return (n/1024/1024).toFixed(2)+' MB';
-    if(abs>=1024) return (n/1024).toFixed(1)+' KB';
-    return n+' B';
+  useEffect(()=>{load();},[]);
+  const result=usage?scfUsageAssess(usage):null,cycle=result?.cycle;
+  const settings=usage?.settings||{};
+  const openForm=()=>{
+    const values={},quotas={};
+    const show=v=>v===undefined||v===null?'':String(v).replace('.',',');
+    SCF_USAGE_METRICS.forEach(m=>{values[m.key]=show(settings.official?.values?.[m.key]);quotas[m.key]=show(settings.quotas?.[m.key]??m.quota);});
+    const local=new Date(Date.now()+7*3600000).toISOString().slice(0,16);
+    setForm({cycleDay:String(settings.cycleDay||8),at:local,values,quotas});
   };
-  const top5=rows.slice(0,5);
-  const maxBytes=Math.max(...rows.map(r=>r.bytes),1);
-  // Gói được tính ở cấp Organization và không thể đọc từ PostgreSQL RPC.
-  // Organization chứa project SCFOOD đã được xác nhận đang dùng Pro.
-  const supabasePlan='Pro';
-  const limits={databaseBytes:8*1024*1024*1024,storageBytes:100*1024*1024*1024,monthlyActiveUsers:100000};
-  const actualMetrics=serverUsage?[
-    {key:'databaseBytes',label:'Cơ sở dữ liệu',used:Number(serverUsage.databaseBytes)||0,limit:limits.databaseBytes,format:fmtBytes,detail:'Gồm dữ liệu và chỉ mục của toàn project'},
-    {key:'storageBytes',label:'Kho tệp Storage',used:Number(serverUsage.storageBytes)||0,limit:limits.storageBytes,format:fmtBytes,detail:(Number(serverUsage.storageObjects)||0).toLocaleString('vi-VN')+' tệp'},
-    {key:'monthlyActiveUsers',label:'Người dùng hoạt động tháng',used:Number(serverUsage.monthlyActiveUsers)||0,limit:limits.monthlyActiveUsers,format:n=>n.toLocaleString('vi-VN'),detail:(Number(serverUsage.authUsers)||0).toLocaleString('vi-VN')+' tài khoản xác thực'},
-  ]:[];
-  const metricCard=metric=>{
-    const percent=metric.limit?metric.used/metric.limit*100:0;
-    const color=percent>=100?'#b42318':percent>=80?'#b26a00':'#16835d';
-    return h('div',{key:metric.key,className:'card',style:{padding:14,minWidth:220}},
-      h('div',{style:{fontSize:13,fontWeight:700,marginBottom:8}},metric.label),
-      h('div',{style:{fontSize:21,fontWeight:800,color}},metric.format(metric.used),' / ',metric.format(metric.limit)),
-      h('div',{style:{height:9,background:'var(--bg2)',borderRadius:99,overflow:'hidden',margin:'10px 0 7px'}},
-        h('div',{style:{height:'100%',width:Math.min(100,Math.max(percent,1))+'%',background:color,borderRadius:99}})
-      ),
-      h('div',{style:{fontSize:12,color:'var(--tx2)'}},percent.toFixed(percent<1?2:1)+'% đã dùng · Còn '+metric.format(Math.max(0,metric.limit-metric.used))),
-      h('div',{style:{fontSize:11,color:'var(--tx2)',marginTop:4}},metric.detail)
-    );
+  const save=async()=>{
+    if(!form)return;setSaving(true);
+    try{
+      // GB: dấu chấm hay phẩy đều là phần thập phân (335,223 = 335.223). Lượt/người: số nguyên, bỏ mọi dấu chấm/phẩy.
+      const num=(v,unit)=>{const t=String(v??'').trim().replace(/\s/g,'');if(t==='')return null;return Number(unit==='GB'?t.replace(',','.'):t.replace(/[.,]/g,''));};
+      const values={},quotas={};
+      for(const m of SCF_USAGE_METRICS){
+        const v=num(form.values[m.key],m.unit),q=num(form.quotas[m.key],m.unit);
+        if(v!==null){if(!Number.isFinite(v)||v<0)throw Error(m.label+': số đã dùng không hợp lệ.');values[m.key]=v;}
+        if(q!==null){if(!Number.isFinite(q)||q<=0)throw Error(m.label+': hạn mức không hợp lệ.');quotas[m.key]=q;}
+      }
+      const at=Date.parse(form.at+':00+07:00');
+      if(Object.keys(values).length&&!Number.isFinite(at))throw Error('Chọn thời điểm xem số liệu trên Supabase.');
+      await serverSaveSupabaseUsageSettings({cycleDay:Number(form.cycleDay)||8,plan:'Pro',quotas,official:{values,at:Number.isFinite(at)?new Date(at).toISOString():''}});
+      window.showToast('Đã lưu số liệu và hạn mức Supabase.','success');setForm(null);await load();
+    }catch(e){window.showToast(e?.message||'Chưa lưu được.','error');}
+    finally{setSaving(false);}
   };
-  return h('div',null,
-    h('div',{className:'ptitle',style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}},
-      h('span',null,h('i',{className:'ti ti-database',style:{fontSize:20}}),'Báo cáo dung lượng Supabase'),
-      h('button',{className:'btn',onClick:loadUsage,disabled:usageLoading},h('i',{className:'ti ti-refresh'}),usageLoading?' Đang tải...':' Cập nhật số liệu')
-    ),
-    h('div',{className:'card',style:{marginBottom:'1rem'}},
-      h('div',{style:{display:'flex',justifyContent:'space-between',gap:12,alignItems:'center',marginBottom:12}},
-        h('div',null,h('div',{style:{fontWeight:700}},'Sử dụng thực tế trên Supabase'),h('div',{style:{fontSize:12,color:'var(--tx2)',marginTop:3}},'Hạn mức gói '+supabasePlan+'; số liệu sử dụng được đọc trực tiếp từ project.')),
-        serverUsage?.measuredAt&&h('div',{style:{fontSize:11,color:'var(--tx2)',textAlign:'right'}},'Đo lúc ',new Date(serverUsage.measuredAt).toLocaleString('vi-VN'))
-      ),
-      usageError&&h('div',{style:{padding:'10px 12px',borderRadius:8,background:'#fff1f0',color:'#b42318',marginBottom:10}},h('i',{className:'ti ti-alert-triangle'}),' ',usageError),
-      usageLoading&&!serverUsage?h('div',{className:'empty-st',style:{padding:'1.2rem'}},'Đang lấy thông số Supabase...'):
-        h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(230px,1fr))',gap:12}},actualMetrics.map(metricCard)),
-      h('div',{style:{fontSize:11,color:'var(--tx2)',marginTop:12}},'Lưu ý: Egress, lượt gọi Edge Function và Realtime được Supabase tính ở cấp tổ chức. Các chỉ số đó cần xem tại Dashboard Supabase → Organization → Usage.')
-    ),
-    h('div',{className:'card',style:{marginBottom:'1rem',background:'linear-gradient(135deg,#f7fbf9,#eef6f1)'}},
-      h('div',{style:{fontSize:12,color:'var(--tx2)',marginBottom:4}},'Dữ liệu nghiệp vụ ước tính trong app'),
-      h('div',{style:{fontSize:28,fontWeight:700,color:'var(--pri)'}},fmtBytes(totalBytes)),
-      h('div',{style:{fontSize:12,color:'var(--tx2)',marginTop:6}},'Tính từ dữ liệu hiện có trong app và các bảng đang đồng bộ lên Supabase qua `kv_store`. Số liệu là ước tính theo JSON.')
-    ),
-    h('div',{className:'report-grid-2'},
+  const color=pct=>pct===null?'#64748b':pct>=100?'#b42318':pct>=80?'#b26a00':'#16835d';
+  const bar=(pct,projectedPct)=>h('div',{className:'scf-usage-bar'},
+    projectedPct!==null&&projectedPct>(pct||0)&&h('div',{className:'scf-usage-bar-proj',style:{width:Math.min(100,projectedPct)+'%'}}),
+    h('div',{className:'scf-usage-bar-used',style:{width:Math.min(100,Math.max(pct||0,pct?1:0))+'%',background:color(pct)}}));
+  const mainCard=m=>h('div',{key:m.key,className:'card scf-usage-card'},
+    h('div',{className:'scf-usage-card-title'},m.label,h('span',{className:'scf-usage-src'},SCF_USAGE_SOURCE_LABEL[m.source])),
+    h('div',{className:'scf-usage-card-value',style:{color:color(m.pct)}},scfUsageFmt(m.used,m.unit),h('small',null,' / '+scfUsageFmt(m.quota,m.unit))),
+    bar(m.pct,m.projectedPct),
+    h('div',{className:'scf-usage-card-meta'},m.pct===null?'Chưa có số liệu':(m.pct.toFixed(m.pct<1?2:1).replace('.',',')+'% đã dùng'),
+      m.projected!==null&&m.source==='meter'&&h('span',{style:{color:color(m.projectedPct),fontWeight:700}},' · Dự báo cuối kỳ ~'+scfUsageFmt(m.projected,m.unit)+' ('+Math.round(m.projectedPct)+'%)')),
+    m.rate!==null&&h('div',{className:'scf-usage-card-meta'},'Tốc độ: ~'+scfUsageFmt(m.rate,m.unit)+'/ngày · Mức an toàn ≤ '+scfUsageFmt(m.dailyBudget,m.unit)+'/ngày'),
+    m.hitAt&&h('div',{className:'scf-usage-card-meta',style:{color:'#b42318',fontWeight:700}},'Chạm hạn mức khoảng '+new Date(m.hitAt).toLocaleDateString('vi-VN')),
+    m.note&&h('div',{className:'scf-usage-card-note'},m.note));
+  // Biểu đồ cột theo ngày trong kỳ, kèm vạch mức an toàn/ngày.
+  const dailyChart=(field,unitScale,unit,label,budget)=>{
+    if(!result)return null;
+    const days=[];for(let t=cycle.start;t<=Math.min(cycle.end-1,Date.now());t+=86400000)days.push(scfUsageVnDay(t));
+    const map=new Map(result.daily.map(d=>[d.day,d]));
+    const vals=days.map(day=>({day,v:(map.get(day)?.[field]||0)/unitScale}));
+    const max=Math.max(budget||0,...vals.map(x=>x.v),0.0001);
+    return h('div',{className:'card scf-usage-chart'},
+      h('div',{className:'scf-usage-chart-title'},label,budget?h('span',null,' — vạch đỏ: mức an toàn '+scfUsageFmt(budget,unit)+'/ngày'):null),
+      h('div',{className:'scf-usage-bars'},
+        budget&&h('div',{className:'scf-usage-budget',style:{bottom:(budget/max*100)+'%'}}),
+        vals.map(x=>h('div',{key:x.day,className:'scf-usage-col',title:x.day.split('-').reverse().join('/')+': '+scfUsageFmt(x.v,unit)},
+          h('div',{className:'scf-usage-col-fill'+(budget&&x.v>budget?' over':'')+(x.day===result.today?' today':''),style:{height:Math.max(x.v?2:0,x.v/max*100)+'%'}}),
+          h('span',null,x.day.slice(8))))));
+  };
+  const hourlyChart=()=>{
+    if(!result?.hourly?.length)return null;
+    const rows=result.hourly.slice(-24),max=Math.max(...rows.map(r=>r.bytes),1);
+    return h('div',{className:'card scf-usage-chart'},
+      h('div',{className:'scf-usage-chart-title'},'Egress 24 giờ gần nhất (theo giờ)'),
+      h('div',{className:'scf-usage-bars'},rows.map(r=>h('div',{key:r.at,className:'scf-usage-col',title:new Date(r.at).toLocaleString('vi-VN')+': '+scfUsageBytes(r.bytes)+' · '+r.requests.toLocaleString('vi-VN')+' lượt'},
+        h('div',{className:'scf-usage-col-fill',style:{height:Math.max(r.bytes?2:0,r.bytes/max*100)+'%'}}),
+        h('span',null,new Date(r.at+7*3600000).getUTCHours())))));
+  };
+  const actions=usage?.meter?.actions||[];
+  const totalOut=actions.reduce((s,a)=>s+(Number(a.bytesOut)||0),0);
+  return h('div',{className:'scf-usage-page'},
+    h('div',{className:'ptitle',style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}},
+      h('span',null,h('i',{className:'ti ti-gauge',style:{fontSize:20}}),' Hạn mức Supabase & cảnh báo'),
+      h('span',{style:{display:'flex',gap:8}},
+        h('button',{className:'bs',onClick:openForm,disabled:!usage},h('i',{className:'ti ti-edit'}),' Nhập số từ Supabase / hạn mức'),
+        h('button',{className:'bp',onClick:load,disabled:loading},h('i',{className:'ti ti-refresh'}),loading?' Đang tải...':' Cập nhật'))),
+    error&&h('div',{className:'scf-usage-alert danger'},h('i',{className:'ti ti-alert-triangle'}),' ',error),
+    loading&&!usage&&h('div',{className:'empty-st'},'Đang lấy số liệu Supabase...'),
+    result&&h(React.Fragment,null,
+      h('div',{className:'scf-usage-cycle'},'Gói ',h('b',null,settings.plan||'Pro'),' · Kỳ ',h('b',null,new Date(cycle.start).toLocaleDateString('vi-VN')+' – '+new Date(cycle.end).toLocaleDateString('vi-VN')),
+        ' · Đã qua '+cycle.elapsedDays.toFixed(1).replace('.',',')+' / '+Math.round(cycle.days)+' ngày · Còn '+cycle.remainingDays.toFixed(1).replace('.',',')+' ngày',
+        usage.serverNow&&h('span',{style:{color:'var(--tx2)'}},' · Đo lúc '+new Date(usage.serverNow).toLocaleString('vi-VN'))),
+      h('div',{className:'scf-usage-alerts'},
+        result.alerts.length?result.alerts.map((a,i)=>h('div',{key:i,className:'scf-usage-alert '+a.level},h('i',{className:'ti '+(a.level==='danger'?'ti-alert-octagon':a.level==='warn'?'ti-alert-triangle':'ti-info-circle')}),' ',a.text))
+          :h('div',{className:'scf-usage-alert ok'},h('i',{className:'ti ti-circle-check'}),' Mọi chỉ tiêu trong hạn mức, không có tăng đột biến.')),
+      h('div',{className:'scf-usage-cards'},result.metrics.filter(m=>m.main).map(mainCard)),
+      h('div',{className:'scf-usage-charts'},
+        dailyChart('bytes',SCF_GB,'GB','Egress theo ngày trong kỳ',result.metrics.find(m=>m.key==='egress')?.dailyBudget),
+        dailyChart('requests',1,'count','Lượt gọi máy chủ theo ngày',result.metrics.find(m=>m.key==='edgeInvocations')?.dailyBudget),
+        hourlyChart()),
+      h('div',{className:'card'},
+        h('div',{className:'scf-usage-section-title'},'Tất cả chỉ tiêu gói '+(settings.plan||'Pro')),
+        h('div',{className:'tw'},h('table',null,
+          h('thead',null,h('tr',null,...['Chỉ tiêu','Đã dùng','Hạn mức','%','Dự báo cuối kỳ','Nguồn số liệu'].map(c=>h('th',{key:c},c)))),
+          h('tbody',null,result.metrics.map(m=>h('tr',{key:m.key},
+            h('td',null,h('b',null,m.label)),h('td',null,scfUsageFmt(m.used,m.unit)),h('td',null,scfUsageFmt(m.quota,m.unit)),
+            h('td',null,m.pct===null?'—':h('span',{style:{color:color(m.pct),fontWeight:700}},m.pct.toFixed(1).replace('.',',')+'%'),bar(m.pct,m.projectedPct)),
+            h('td',null,m.projected===null?'—':h('span',{style:{color:color(m.projectedPct),fontWeight:700}},scfUsageFmt(m.projected,m.unit)+' ('+Math.round(m.projectedPct)+'%)')),
+            h('td',null,SCF_USAGE_SOURCE_LABEL[m.source],m.note?h('div',{style:{fontSize:11,color:'var(--tx2)'}},m.note):null))))))),
+      actions.length>0&&h('div',{className:'card'},
+        h('div',{className:'scf-usage-section-title'},'Lệnh tốn Egress nhất trong kỳ (từ '+new Date(usage.since).toLocaleDateString('vi-VN')+')'),
+        h('div',{className:'tw'},h('table',null,
+          h('thead',null,h('tr',null,...['Lệnh máy chủ','Lượt gọi','Lỗi','Gửi đi','Trước nén','Nén giảm','% Egress'].map(c=>h('th',{key:c},c)))),
+          h('tbody',null,actions.slice(0,15).map(a=>{const out=Number(a.bytesOut)||0,raw=Number(a.bytesRaw)||0;return h('tr',{key:a.action},
+            h('td',null,h('code',null,a.action)),h('td',null,(Number(a.requests)||0).toLocaleString('vi-VN')),h('td',null,(Number(a.errors)||0).toLocaleString('vi-VN')),
+            h('td',null,scfUsageBytes(out)),h('td',null,scfUsageBytes(raw)),h('td',null,raw>out?Math.round(100-out*100/raw)+'%':'—'),
+            h('td',null,totalOut?(out*100/totalOut).toFixed(1).replace('.',',')+'%':'—'));}))))),
+      Array.isArray(usage.kvSizes)&&h('div',{className:'card'},
+        h('div',{className:'scf-usage-section-title'},'Dung lượng từng nhóm dữ liệu (đo trên máy chủ)'),
+        h('div',{className:'tw'},h('table',null,
+          h('thead',null,h('tr',null,...['Nhóm dữ liệu','Số bản ghi','Dung lượng','Cập nhật'].map(c=>h('th',{key:c},c)))),
+          h('tbody',null,usage.kvSizes.slice(0,25).map(k=>h('tr',{key:k.key},
+            h('td',null,typeof syncCollectionLabel==='function'?syncCollectionLabel(k.key):k.key,h('div',{style:{fontSize:11,color:'var(--tx2)'}},k.key)),
+            h('td',null,(Number(k.count)||0).toLocaleString('vi-VN')),h('td',null,scfUsageBytes(k.bytes)),
+            h('td',null,k.updatedAt?new Date(k.updatedAt).toLocaleString('vi-VN'):'—')))))))),
+    form&&h(Modal,{title:'Số liệu chính thức từ Supabase & hạn mức gói',onClose:()=>setForm(null),lg:true},
+      h('p',{style:{fontSize:13,color:'var(--tx2)'}},'Mở Supabase → Organization → Usage, chép số đang hiện vào cột "Đã dùng". App cộng thêm phần tự đếm từ thời điểm này để dự báo. Ô để trống thì bỏ qua. Số GB dùng dấu phẩy, ví dụ 335,223.'),
+      h('div',{className:'g2'},
+        h(F,{label:'Thời điểm xem số trên Supabase (giờ VN)'},h('input',{type:'datetime-local',value:form.at,onChange:e=>setForm(p=>({...p,at:e.target.value}))})),
+        h(F,{label:'Ngày bắt đầu kỳ thanh toán (hằng tháng)'},h('input',{type:'number',min:1,max:28,value:form.cycleDay,onChange:e=>setForm(p=>({...p,cycleDay:e.target.value}))}))),
       h('div',{className:'tw'},h('table',null,
-        h('thead',null,h('tr',null,...['Bảng dữ liệu','Số bản ghi','Dung lượng'].map(c=>h('th',{key:c},c)))),
-        h('tbody',null,rows.length?rows.map(r=>h('tr',{key:r.key},
-          h('td',null,h('div',{style:{fontWeight:500}},r.label)),
-          h('td',null,r.count.toLocaleString()),
-          h('td',null,fmtBytes(r.bytes))
-        )):h('tr',null,h('td',{colSpan:3,className:'empty-st'},'Chưa có dữ liệu.')))
-      )),
-      h('div',{className:'tw'},h('table',null,
-        h('thead',null,h('tr',null,...['Top dữ liệu nặng','Số bản ghi','Dung lượng'].map(c=>h('th',{key:c},c)))),
-        h('tbody',null,top5.length?top5.map(r=>h('tr',{key:r.key},
-          h('td',null,h('div',{style:{fontWeight:500}},r.label)),
-          h('td',null,r.count.toLocaleString()),
-          h('td',null,fmtBytes(r.bytes))
-        )):h('tr',null,h('td',{colSpan:3,className:'empty-st'},'Chưa có dữ liệu.')))
-      )),
-      h('div',{className:'tw',style:{padding:'10px 12px'}},
-        h('div',{style:{fontSize:12,fontWeight:600,color:'var(--tx2)',marginBottom:10}},'Biểu đồ theo bảng'),
-        h('div',{style:{display:'flex',flexDirection:'column',gap:10}},
-          rows.length?rows.map(r=>h('div',{key:r.key},
-            h('div',{style:{display:'flex',justifyContent:'space-between',gap:10,marginBottom:4,fontSize:12}},
-              h('span',{style:{fontWeight:500}},r.label),
-              h('span',{style:{color:'var(--tx2)'}},fmtBytes(r.bytes))
-            ),
-            h('div',{style:{height:10,background:'var(--bg2)',borderRadius:999,overflow:'hidden'}},
-              h('div',{style:{height:'100%',width:Math.max(3,(r.bytes/maxBytes)*100)+'%',background:'linear-gradient(90deg,var(--pri),var(--pri2))',borderRadius:999}})
-            )
-          )):h('div',{className:'empty-st',style:{padding:'1rem 0'}},'Chưa có dữ liệu.')
-        )
-      )
-    )
+        h('thead',null,h('tr',null,h('th',null,'Chỉ tiêu'),h('th',null,'Đã dùng (theo Supabase)'),showQuota&&h('th',null,'Hạn mức'))),
+        h('tbody',null,SCF_USAGE_METRICS.map(m=>h('tr',{key:m.key},
+          h('td',null,m.label,h('div',{style:{fontSize:11,color:'var(--tx2)'}},m.unit==='GB'?'Đơn vị GB':'Đơn vị lượt / người')),
+          h('td',null,h('input',{value:form.values[m.key],inputMode:'decimal','aria-label':'Đã dùng '+m.label,placeholder:m.source==='live'?'Tự đo':'',onChange:e=>{const v=e.target.value;setForm(p=>({...p,values:{...p.values,[m.key]:v}}));}})),
+          showQuota&&h('td',null,h('input',{value:form.quotas[m.key],inputMode:'decimal','aria-label':'Hạn mức '+m.label,onChange:e=>{const v=e.target.value;setForm(p=>({...p,quotas:{...p.quotas,[m.key]:v}}));}}))))))),
+      h('label',{style:{display:'flex',gap:8,alignItems:'center',margin:'10px 0'}},h('input',{type:'checkbox',checked:showQuota,onChange:e=>setShowQuota(e.target.checked),style:{width:'auto'}}),'Sửa hạn mức gói (khi đổi gói / Supabase đổi hạn mức)'),
+      h(Row,null,h('button',{onClick:()=>setForm(null)},'Hủy'),h('button',{className:'bp',disabled:saving,onClick:save},saving?'Đang lưu…':'Lưu')))
   );
 }
-
-/* --- Báo cáo bán hàng --- */
 function scfReportCustomerNameKey(value){
   return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/Đ/g,'D').replace(/đ/g,'d').toUpperCase().replace(/\s+/g,' ').trim();
 }
@@ -2506,6 +2506,10 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
       ['Ảnh hóa đơn','Bấm Xem ảnh hóa đơn để mở. Liên kết ảnh bảo mật có hiệu lực 7 ngày từ lúc xuất; hãy xuất lại khi hết hạn.'],
       ['TỔNG SL HÓA ĐƠN',totals.invoice]
     ];
+    const debtPrintName=(order,line)=>{
+      const fallback=line.productName||(products||[]).find(p=>String(p.id)===String(line.productId))?.name||'';
+      return typeof scfOrderPrintProductName==='function'?scfOrderPrintProductName(order,{...line,productName:fallback},products,customerFor(order))||fallback:fallback;
+    };
     const pricedProducts=new Map();
     let totalAmount=0,missingPrices=0;
     filtered.forEach(order=>visibleLines(order).forEach(line=>{
@@ -2513,8 +2517,10 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
       const amount=price===null?null:quantity*price;
       if(price===null)missingPrices++;
       totalAmount+=amount||0;
-      const key=JSON.stringify([debtProductKey(line),line.unit||'',price]);
-      const row=pricedProducts.get(key)||{name:line.productName||(products||[]).find(p=>String(p.id)===String(line.productId))?.name||'Chưa xác định',unit:line.unit||'',price,quantity:0,amount:price===null?null:0};
+      // V950: tên in theo khách hàng (bảng trong sản phẩm) cho Excel công nợ; tách dòng khi khác tên in.
+      const printName=debtPrintName(order,line);
+      const key=JSON.stringify([debtProductKey(line),line.unit||'',price,printName]);
+      const row=pricedProducts.get(key)||{name:printName||'Chưa xác định',unit:line.unit||'',price,quantity:0,amount:price===null?null:0};
       row.quantity+=quantity;if(amount!==null)row.amount+=amount;pricedProducts.set(key,row);
     }));
     overview.push(['TỔNG THÀNH TIỀN',totalAmount],['Dòng chưa có giá bán',missingPrices],['Đơn cần kiểm tra khách hàng/địa điểm (chưa tính công nợ)',unassignedDebtOrders.length]);
@@ -2528,7 +2534,7 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
       visibleLines(order).forEach(line=>{
       const price=showQuoteColumn?scfDebtSalePrice(order,line,products,quotes,customers):null,quantity=invoiceQty(line,order);
       const row=[
-      driverFor(order),scfDebtFormatDate(order.deliveryDate||order.date)||'',order.pointName||order.address||'',line.productName||'',line.unit||'',
+      driverFor(order),scfDebtFormatDate(order.deliveryDate||order.date)||'',order.pointName||order.address||'',debtPrintName(order,line),line.unit||'',
       quantity,price,price===null?null:quantity*price,order.deliveryTime||'',invoiceLinks.get(String(order.invoiceImage||'').trim())||'',String(line.note||''),order.status==='cancelled'?'Đã hủy':order.status||''
       ];
       ordersData.push(row);group.data.push(row);group.quantity+=quantity;group.amount+=row[7]||0;if(price===null)group.missingPrices++;

@@ -306,7 +306,104 @@ function normalizeProductWeight(prod){
   const inferred=inferProductWeightPerUnit(prod);
   return inferred>0&&!(numFmt(prod.weightPerUnit)>0)?{...prod,weightPerUnit:inferred}:prod;
 }
-function ProductForm({prod,prodCats,onSave,onClose}){
+// V950: bảng "Tên & mã in theo khách hàng" trong form sản phẩm.
+// Sản phẩm chưa lưu bảng: hiện sẵn quy tắc mặc định (BASAO, FOSECA, YOUGSUN) để Admin xem/sửa rồi Lưu.
+function scfCustomerNameFormRows(prod,customers){
+  const source=typeof scfProductCustomerNameRows==='function'?scfProductCustomerNameRows(prod||{}):(prod?.customerNames||[]);
+  return (source||[]).map((row,index)=>{
+    let customerId=String(row?.customerId||''),customerName=String(row?.customerName||'');
+    if(!customerId&&customerName&&typeof scfCustomerNameRowMatches==='function'){
+      const found=(customers||[]).filter(c=>scfCustomerNameRowMatches({customerName},{customer:c.name,customerId:''}));
+      if(found.length===1){customerId=String(found[0].id);customerName=found[0].name||customerName;}
+    }
+    // V951: mỗi dòng có id cố định + lịch sử sửa; orig để so sánh khi lưu.
+    const id=String(row?.id||'');
+    const item={customerId,customerName,code:String(row?.code||''),name:String(row?.name||'')};
+    return {key:id||'r'+index+'-'+customerId+'-'+customerName,id,...item,history:Array.isArray(row?.history)?row.history:[],orig:item};
+  });
+}
+const SCF_CUSTOMER_NAME_FIELDS=[['customerName','Khách hàng'],['code','Mã SP của KH'],['name','Tên in trên phiếu']];
+function scfCustomerNameRowText(row,field){return field==='customerName'?String(row?.customerName||row?.customerId||''):String(row?.[field]||'');}
+// V951: so dòng trước/sau khi lưu → ghi sự kiện lịch sử (thêm / sửa / lưu quy tắc có sẵn / xóa).
+function scfCustomerNamesWithHistory(rows,{seeded=false,previousDeleted=[],user,at}={}){
+  const by=String(user?.name||user?.username||'');const stamp=at||(typeof fmtDT==='function'?fmtDT():new Date().toISOString());
+  const event=(action,changes)=>({id:'H'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),action,changes,at:stamp,by,byId:String(user?.id||'')});
+  const keep=list=>list.slice(-50);
+  const clean=row=>({customerId:String(row.customerId||''),customerName:String(row.customerName||'').trim(),code:String(row.code||'').trim(),name:String(row.name||'').trim()});
+  const saved=[],kept=new Set();
+  for(const row of rows||[]){
+    const next=clean(row);
+    if(!(next.customerId||next.customerName)||!(next.code||next.name))continue;
+    const id=row.id||'CN'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    let history=[...(row.history||[])];
+    if(!row.orig)history.push(event('Thêm dòng',SCF_CUSTOMER_NAME_FIELDS.map(([field,label])=>label+': '+(scfCustomerNameRowText(next,field)||'(trống)'))));
+    else{
+      const changes=SCF_CUSTOMER_NAME_FIELDS.filter(([field])=>field==='customerName'?(scfCustomerNameRowText(row.orig,field)!==scfCustomerNameRowText(next,field)||String(row.orig.customerId||'')!==next.customerId):String(row.orig[field]||'').trim()!==next[field])
+        .map(([field,label])=>label+': '+(scfCustomerNameRowText(row.orig,field)||'(trống)')+' → '+(scfCustomerNameRowText(next,field)||'(trống)'));
+      if(seeded&&!row.id)history.push(event('Lưu quy tắc có sẵn từ chương trình',[...SCF_CUSTOMER_NAME_FIELDS.map(([field,label])=>label+': '+(scfCustomerNameRowText(next,field)||'(trống)')),...changes.map(change=>'Sửa trước khi lưu — '+change)]));
+      else if(changes.length)history.push(event('Sửa dòng',changes));
+    }
+    if(row.id)kept.add(String(row.id));
+    saved.push({id,...next,history:keep(history)});
+  }
+  const deleted=[...(previousDeleted||[])];
+  for(const row of rows?.__removed||[]){
+    if(row.id&&kept.has(String(row.id)))continue;
+    deleted.push({id:row.id||'CN'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),...clean(row.orig||row),history:keep([...(row.history||[]),event('Xóa dòng',SCF_CUSTOMER_NAME_FIELDS.map(([field,label])=>label+': '+(scfCustomerNameRowText(row.orig||row,field)||'(trống)')))]),deletedAt:stamp,deletedBy:by});
+  }
+  return {customerNames:saved,customerNamesDeleted:deleted.slice(-30)};
+}
+function ProductCustomerNameHistory({items,emptyText}){
+  const list=(items||[]).slice().reverse();
+  return h('div',{className:'order-history-list product-customer-names-history'},
+    list.length?list.map((item,index)=>h('div',{key:item.id||index,className:'order-history-item'},
+      h('div',{className:'order-history-marker'},h('i',{className:'ti ti-history'})),
+      h('div',{className:'order-history-body'},h('b',null,item.action||'Cập nhật'),h('div',{className:'order-history-meta'},(item.at||'')+' · '+(item.by||'Hệ thống')),(item.changes||[]).map((change,i)=>h('div',{key:i,className:'order-history-change'},change)))
+    )):h('div',{className:'empty-st',style:{padding:14}},emptyText||'Chưa có lịch sử được lưu.'));
+}
+function ProductCustomerNamesEditor({rows,setRows,customers,seeded,deleted=[],onRemove}){
+  const[openHistory,setOpenHistory]=useState('');const[showDeleted,setShowDeleted]=useState(false);
+  const list=[...(customers||[])].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'vi'));
+  const update=(key,patch)=>setRows(prev=>prev.map(row=>row.key===key?{...row,...patch}:row));
+  const pick=(row,value)=>{
+    if(value.startsWith('name:'))return update(row.key,{customerId:'',customerName:value.slice(5)});
+    const customer=list.find(c=>String(c.id)===value);update(row.key,{customerId:value,customerName:customer?.name||''});
+  };
+  return h('div',{className:'product-customer-names'},
+    h('div',{className:'product-customer-names-title'},h('i',{className:'ti ti-tag'}),' Tên & mã in theo khách hàng'),
+    h('div',{className:'product-customer-names-help'},'Chỉ dùng khi in phiếu giao hàng và xuất Excel công nợ. Đơn hàng, tổng hợp sản xuất vẫn dùng tên gốc.'),
+    seeded&&h('div',{className:'product-customer-names-seeded'},'Đang hiện quy tắc có sẵn (trước đây cài trong chương trình). Bấm Lưu sản phẩm để giữ, hoặc sửa / xóa dòng trước khi lưu.'),
+    rows.length?h('table',{className:'product-customer-names-table'},
+      h('thead',null,h('tr',null,h('th',null,'Khách hàng'),h('th',null,'Mã SP của KH'),h('th',null,'Tên in trên phiếu'),h('th',null),h('th',null))),
+      h('tbody',null,rows.flatMap(row=>{
+        const known=row.customerId&&list.some(c=>String(c.id)===String(row.customerId));
+        const value=row.customerId?String(row.customerId):row.customerName?'name:'+row.customerName:'';
+        const tr=h('tr',{key:row.key},
+          h('td',null,h('select',{value,'aria-label':'Khách hàng','data-scf-action':'write',onChange:e=>pick(row,e.target.value)},
+            h('option',{value:''},'— Chọn khách hàng —'),
+            row.customerId&&!known&&h('option',{value:String(row.customerId)},row.customerName||row.customerId),
+            !row.customerId&&row.customerName&&h('option',{value:'name:'+row.customerName},row.customerName+' (theo tên)'),
+            list.map(c=>h('option',{key:c.id,value:String(c.id)},c.name)))),
+          h('td',null,h('input',{value:row.code,placeholder:'Mã KH (nếu có)','aria-label':'Mã SP của KH',onChange:e=>update(row.key,{code:e.target.value})})),
+          h('td',null,h('input',{value:row.name,placeholder:'Tên in trên phiếu','aria-label':'Tên in trên phiếu',onChange:e=>update(row.key,{name:e.target.value})})),
+          h('td',{className:'product-customer-names-history-cell'},h('button',{type:'button',className:'bi'+(openHistory===row.key?' on':''),'data-scf-action':'view','aria-label':'Lịch sử sửa dòng','aria-expanded':openHistory===row.key,title:'Lịch sử sửa dòng'+(row.history?.length?' ('+row.history.length+')':''),onClick:()=>setOpenHistory(open=>open===row.key?'':row.key)},h('i',{className:'ti ti-history'}),row.history?.length?h('small',{className:'product-customer-names-history-count'},row.history.length):null)),
+          h('td',null,h('button',{type:'button',className:'bi','aria-label':'Xóa dòng',title:'Xóa dòng',style:{color:'#A32D2D'},onClick:()=>{if(onRemove)onRemove(row);else setRows(prev=>prev.filter(item=>item.key!==row.key));}},h('i',{className:'ti ti-x'}))));
+        return openHistory===row.key?[tr,h('tr',{key:row.key+'-history',className:'product-customer-names-history-row'},h('td',{colSpan:5},
+          h('div',{className:'product-customer-names-history-title'},'Lịch sử sửa: '+(row.customerName||row.customerId||'dòng mới')),
+          h(ProductCustomerNameHistory,{items:row.history,emptyText:!row.orig?'Dòng mới — lịch sử bắt đầu ghi khi bấm Lưu sản phẩm.':!row.id?'Quy tắc có sẵn từ chương trình, chưa lưu. Lịch sử bắt đầu ghi khi bấm Lưu sản phẩm.':'Chưa có lịch sử được lưu.'})))]:[tr];
+      }))):h('div',{className:'product-customer-names-empty'},'Chưa có. Phiếu của mọi khách in đúng tên sản phẩm.'),
+    h('div',{className:'product-customer-names-actions'},
+      h('button',{type:'button',className:'bs product-customer-names-add',onClick:()=>setRows(prev=>[...prev,{key:'n'+Date.now(),customerId:'',customerName:'',code:'',name:'',history:[]}])},h('i',{className:'ti ti-plus'}),' Thêm khách hàng'),
+      deleted.length>0&&h('button',{type:'button',className:'bs product-customer-names-deleted-btn','data-scf-action':'view','aria-expanded':showDeleted,onClick:()=>setShowDeleted(v=>!v)},h('i',{className:'ti ti-history'}),' Dòng đã xóa ('+deleted.length+')')),
+    showDeleted&&deleted.length>0&&h('div',{className:'product-customer-names-deleted'},deleted.slice().reverse().map((row,index)=>h('details',{key:(row.id||'d')+index},
+      h('summary',null,h('b',null,row.customerName||row.customerId||'—'),' · '+[row.code,row.name].filter(Boolean).join(' · ')+' — xóa '+(row.deletedAt||'')+(row.deletedBy?' bởi '+row.deletedBy:'')),
+      h(ProductCustomerNameHistory,{items:row.history})))));
+}
+function ProductForm({prod,prodCats,customers=[],currentUser=null,onSave,onClose}){
+  const[customerNameRows,setCustomerNameRows]=useState(()=>scfCustomerNameFormRows(prod,customers));
+  const[removedCustomerNameRows,setRemovedCustomerNameRows]=useState([]);
+  const removeCustomerNameRow=row=>{setCustomerNameRows(prev=>prev.filter(item=>item.key!==row.key));if(row.orig&&!customerNamesSeeded)setRemovedCustomerNameRows(prev=>[...prev,row]);};
+  const customerNamesSeeded=!Array.isArray(prod?.customerNames)&&customerNameRows.length>0;
   const normalizedProd=normalizeProductWeight(prod);
   const baseRule=resolveProductLabelPackRule(normalizedProd,normalizedProd?.name);
   const[f,sf]=useState({...{code:'',name:'',catId:prodCats[0]?.id||'',goodsGroup:'',workshop:'',unit:'Cái',weightPerUnit:'',note:'',custCode:'',custName:'',needsLabel:baseRule.enabled,labelPackSize:baseRule.pack,labelMergeSmallRemainder:baseRule.mergeSmallRemainder},...(normalizedProd||{}),workshop:scfWorkshopForProduct(normalizedProd)});
@@ -314,8 +411,11 @@ function ProductForm({prod,prodCats,onSave,onClose}){
   const needWeight=!['Kg','Tấn','Lít'].includes(f.unit);
   const submit=()=>{
     if(!f.name){window.showToast('Nhập tên sản phẩm!','warn');return;}
+    if(customerNameRows.some(row=>(row.code||row.name)&&!row.customerId&&!row.customerName)){window.showToast('Chọn khách hàng cho dòng Tên & mã in theo khách hàng.','warn');return;}
+    const rowsToSave=[...customerNameRows];rowsToSave.__removed=removedCustomerNameRows;
+    const {customerNames,customerNamesDeleted}=scfCustomerNamesWithHistory(rowsToSave,{seeded:customerNamesSeeded,previousDeleted:Array.isArray(prod?.customerNamesDeleted)?prod.customerNamesDeleted:[],user:currentUser||globalThis.window?.__SCF_CURRENT_EMPLOYEE});
     onSave(normalizeProductWeight({
-      ...f,
+      ...f,customerNames,customerNamesDeleted,
       id:prod?.id||'SP'+uid(),
       weightPerUnit:f.weightPerUnit?numFmt(f.weightPerUnit):0,
       needsLabel:!!f.needsLabel,
@@ -323,15 +423,18 @@ function ProductForm({prod,prodCats,onSave,onClose}){
       labelMergeSmallRemainder:resolveProductLabelPackRule(f,f.name).mergeSmallRemainder
     }));
   };
-  return h(Modal,{title:prod?'Sửa sản phẩm':'Thêm sản phẩm',onClose},
-    h('div',{className:'g2'},
+  // V950: form rộng 900px cho dễ trình bày bảng tên theo khách hàng.
+  return h(Modal,{title:prod?'Sửa sản phẩm':'Thêm sản phẩm',lg:true,className:'product-form-modal',onClose},
+    // V950: form rộng — xếp các ô ngắn cùng hàng.
+    h('div',{className:'product-form-row product-form-row-main'},
       h(F,{label:'Mã sản phẩm'},h('input',{value:f.code,onChange:e=>s('code',e.target.value),placeholder:'SP001'})),
       h(F,{label:'Danh mục'},h('select',{value:f.catId,onChange:e=>s('catId',e.target.value)},
         h('option',{value:''},'— Chọn danh mục —'),
         prodCats.map(c=>h('option',{key:c.id,value:c.id},c.name))
       )),
+      h(F,{label:'Tên sản phẩm *'},h('input',{value:f.name,onChange:e=>s('name',e.target.value),placeholder:'Tên sản phẩm...'})),
     ),
-    h(F,{label:'Tên sản phẩm *'},h('input',{value:f.name,onChange:e=>s('name',e.target.value),placeholder:'Tên sản phẩm...'})),
+    h('div',{className:'product-form-row product-form-row-3'},
     h(F,{label:'Xưởng sản xuất'},h('select',{value:f.workshop||'',onChange:e=>s('workshop',e.target.value)},
       h('option',{value:''},'— Chưa phân xưởng —'),
       SCF_WORKSHOPS.map(([key,name])=>h('option',{key,value:key},name))
@@ -341,8 +444,11 @@ function ProductForm({prod,prodCats,onSave,onClose}){
       h(F,{label:'Đơn vị tính (ĐVT)'},h('select',{value:f.unit,onChange:e=>s('unit',e.target.value)},UNITS.map(u=>h('option',{key:u,value:u},u)))),
       needWeight&&h(F,{label:'KL/'+f.unit+' (kg)'},h('input',{type:'number',min:0,step:.001,value:f.weightPerUnit,onChange:e=>s('weightPerUnit',e.target.value),placeholder:'0.000'}))
     ),
+    ),
+    h('div',{className:'product-form-row product-form-row-2'},
     h(F,{label:'Màu highlight'},h('div',{style:{display:'flex',gap:6,padding:'4px 0'}},h('span',{title:'Không màu',onClick:()=>s('color',''),style:{display:'inline-block',width:26,height:26,borderRadius:4,background:'#ffffff',border:'3px solid '+(f.color===''?'var(--pri)':'#ddd'),cursor:'pointer',boxSizing:'border-box'}}),h('span',{title:'Vàng',onClick:()=>s('color','#FFF9C4'),style:{display:'inline-block',width:26,height:26,borderRadius:4,background:'#FFF9C4',border:'3px solid '+(f.color==='#FFF9C4'?'var(--pri)':'#ddd'),cursor:'pointer',boxSizing:'border-box'}}),h('span',{title:'Xanh lá',onClick:()=>s('color','#EAF3DE'),style:{display:'inline-block',width:26,height:26,borderRadius:4,background:'#EAF3DE',border:'3px solid '+(f.color==='#EAF3DE'?'var(--pri)':'#ddd'),cursor:'pointer',boxSizing:'border-box'}}),h('span',{title:'Xanh dương',onClick:()=>s('color','#E6F1FB'),style:{display:'inline-block',width:26,height:26,borderRadius:4,background:'#E6F1FB',border:'3px solid '+(f.color==='#E6F1FB'?'var(--pri)':'#ddd'),cursor:'pointer',boxSizing:'border-box'}}),h('span',{title:'Đỏ',onClick:()=>s('color','#FCEBEB'),style:{display:'inline-block',width:26,height:26,borderRadius:4,background:'#FCEBEB',border:'3px solid '+(f.color==='#FCEBEB'?'var(--pri)':'#ddd'),cursor:'pointer',boxSizing:'border-box'}}),h('span',{title:'Tím',onClick:()=>s('color','#F3E8FF'),style:{display:'inline-block',width:26,height:26,borderRadius:4,background:'#F3E8FF',border:'3px solid '+(f.color==='#F3E8FF'?'var(--pri)':'#ddd'),cursor:'pointer',boxSizing:'border-box'}}),h('span',{title:'Cam',onClick:()=>s('color','#FEE2E2'),style:{display:'inline-block',width:26,height:26,borderRadius:4,background:'#FEE2E2',border:'3px solid '+(f.color==='#FEE2E2'?'var(--pri)':'#ddd'),cursor:'pointer',boxSizing:'border-box'}}))),
     h(F,{label:'Ghi chú'},h('textarea',{value:f.note,onChange:e=>s('note',e.target.value),rows:2})),
+    ),
     h('div',{className:'divider'}),
     h('div',{style:{fontSize:12,color:'var(--tx2)',fontWeight:600,marginBottom:6}},
       h('i',{className:'ti ti-tag',style:{marginRight:4}}),'Quy tắc tách tem cho sản phẩm này'
@@ -368,7 +474,8 @@ function ProductForm({prod,prodCats,onSave,onClose}){
         'Sản phẩm này được đánh dấu không in tem, nên hệ thống sẽ không cho nhập quy tắc tem và sẽ tự bỏ qua khi bấm in tem.'
       ),
     h('div',{className:'divider'}),
-    h('div',{style:{fontSize:12,color:'var(--tx2)',fontWeight:600,marginBottom:6}},h('i',{className:'ti ti-id-badge',style:{marginRight:4}}),'Mã & tên theo khách hàng (dùng khi in đơn)'),
+    h(ProductCustomerNamesEditor,{rows:customerNameRows,setRows:setCustomerNameRows,customers,seeded:customerNamesSeeded,deleted:Array.isArray(prod?.customerNamesDeleted)?prod.customerNamesDeleted:[],onRemove:removeCustomerNameRow}),
+    h('div',{style:{fontSize:12,color:'var(--tx2)',fontWeight:600,margin:'10px 0 6px'}},h('i',{className:'ti ti-id-badge',style:{marginRight:4}}),'Mã & tên chung (tìm kiếm, mẫu in tùy chỉnh — không đổi tên trên phiếu giao hàng)'),
     h('div',{className:'g2'},
       h(F,{label:'Mã SP của KH'},h('input',{value:f.custCode||'',onChange:e=>s('custCode',e.target.value),placeholder:'Mã theo khách hàng...'})),
       h(F,{label:'Tên SP của KH'},h('input',{value:f.custName||'',onChange:e=>s('custName',e.target.value),placeholder:'Tên theo khách hàng...'})),
@@ -468,7 +575,7 @@ function ProductMergeModal({products,prodCats,onMerge,onClose}){
     )
   );
 }
-function ProductsTab({products,setProducts,prodCats,setProdCats}){
+function ProductsTab({products,setProducts,prodCats,setProdCats,customers=[],currentUser=null}){
   const[modal,sm]=useState(null);const[edit,se]=useState(null);const[catModal,scm]=useState(null);const[editCat,sec]=useState(null);const[q,sq]=useState('');const[filterCat,sfc]=useState('all');const[goodsGroupFilter,setGoodsGroupFilter]=useState('all');
   const saveProd=d=>{if(edit)setProducts(p=>p.map(x=>x.id===edit.id?d:x));else setProducts(p=>[...p,d]);sm(null);se(null);};
   const saveCat=d=>{if(editCat)setProdCats(p=>p.map(x=>x.id===editCat.id?d:x));else setProdCats(p=>[...p,d]);scm('manage');sec(null);window.showToast(editCat?'Đã cập nhật nhóm sản phẩm':'Đã thêm nhóm sản phẩm','success');};
@@ -480,7 +587,7 @@ function ProductsTab({products,setProducts,prodCats,setProdCats}){
       const remove=items.find(item=>String(item.id)===String(removeId));
       if(!keep||!remove)return items;
       const merged={...keep};
-      ['code','name','catId','goodsGroup','unit','weightPerUnit','note','custCode','custName','color','labelPackSize'].forEach(key=>{
+      ['code','name','catId','goodsGroup','unit','weightPerUnit','note','custCode','custName','customerNames','customerNamesDeleted','color','labelPackSize'].forEach(key=>{
         if((merged[key]===undefined||merged[key]===null||merged[key]==='')&&remove[key]!==undefined)merged[key]=remove[key];
       });
       if(merged.needsLabel===undefined)merged.needsLabel=remove.needsLabel;
@@ -570,7 +677,7 @@ function ProductsTab({products,setProducts,prodCats,setProdCats}){
       });
     },onClose:()=>sm(null)}),
     modal==='merge'&&h(ProductMergeModal,{products,prodCats,onMerge:mergeProducts,onClose:()=>sm(null)}),
-    h(TableWrap,{cols:['Mã SP','Tên sản phẩm','Danh mục','Nhóm HH','Đơn vị','Khối lượng/đv','Quy tắc tem','Ghi chú','Mã KH','Tên SP KH',''],empty:'Chưa có sản phẩm nào.',
+    h(TableWrap,{cols:['Mã SP','Tên sản phẩm','Danh mục','Nhóm HH','Đơn vị','Khối lượng/đv','Quy tắc tem','Ghi chú','Mã KH','Tên in theo KH',''],empty:'Chưa có sản phẩm nào.',
       rows:list.map((x,rowIndex)=>{
         const cat=prodCats.find(c=>c.id===x.catId);
         const needW=x.unit==='Cái'||x.unit==='Gói';
@@ -593,7 +700,13 @@ function ProductsTab({products,setProducts,prodCats,setProdCats}){
           ),
           h('td',null,x.note||'—'),
           h('td',null,h('span',{style:{color:'var(--pri)',fontWeight:500,fontSize:12}},x.custCode||'—')),
-          h('td',null,h('span',{style:{fontSize:12}},x.custName||'—')),
+          h('td',null,(()=>{
+            // V950: tên & mã in theo khách hàng (nghiêng = quy tắc có sẵn, chưa lưu vào sản phẩm).
+            const rows=typeof scfProductCustomerNameRows==='function'?scfProductCustomerNameRows(x).filter(r=>r.name||r.code):[],seeded=!Array.isArray(x.customerNames);
+            if(!rows.length)return h('span',{style:{fontSize:12}},x.custName||'—');
+            return h('div',{style:{fontSize:11.5,lineHeight:1.35,fontStyle:seeded?'italic':'normal',color:seeded?'var(--tx2)':undefined},title:seeded?'Quy tắc có sẵn — mở sản phẩm và bấm Lưu để giữ':''},
+              x.custName&&h('div',null,x.custName),rows.map((r,i)=>h('div',{key:i},h('b',null,r.customerName||'?'),': ',[r.code,r.name].filter(Boolean).join(' · '))));
+          })()),
           h('td',null,h('div',{style:{display:'flex',gap:2}},
             h('button',{className:'bi',onClick:()=>{se(x);sm('f')}},h('i',{className:'ti ti-edit',style:{fontSize:15}})),
             h('button',{className:'bi',onClick:()=>delProd(x.id),style:{color:'#A32D2D'}},h('i',{className:'ti ti-trash',style:{fontSize:15}}))
@@ -601,7 +714,7 @@ function ProductsTab({products,setProducts,prodCats,setProdCats}){
         );
       })
     }),
-    modal==='f'&&h(ProductForm,{prod:edit,prodCats,onSave:saveProd,onClose:()=>{sm(null);se(null);}}),
+    modal==='f'&&h(ProductForm,{prod:edit,prodCats,customers,currentUser,onSave:saveProd,onClose:()=>{sm(null);se(null);}}),
     catModal==='manage'&&h(Modal,{title:'Quản lý nhóm sản phẩm',onClose:()=>{scm(null);sec(null);},lg:true},
       h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,marginBottom:'1rem'}},
         h('div',{style:{fontSize:12,color:'var(--tx2)'}},'Có '+prodCats.length+' nhóm sản phẩm'),

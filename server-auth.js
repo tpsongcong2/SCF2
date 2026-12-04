@@ -411,11 +411,19 @@ async function serverSaveOrderMutationBatch(mutations,returnValue,requestTimeout
   }
 }
 
-async function serverLoadSupabaseUsage(){
+// V948: options.lite = chỉ số đếm + chỉ số nhanh (dải cảnh báo); options.since = từ thời điểm (ISO).
+async function serverLoadSupabaseUsage(options={}){
   if(!sb)throw new Error('Chưa kết nối được máy chủ báo cáo dung lượng.');
-  const{data,error}=await invokeScfAuth({body:{action:'load_supabase_usage'}});
+  const{data,error}=await invokeScfAuth({body:{action:'load_supabase_usage',...(options.lite?{lite:true}:{}),...(options.since?{since:String(options.since)}:{})}});
   if(error||!data?.ok||!data?.usage)throw new Error(await serverFunctionErrorMessage(error,data,'Không tải được dung lượng Supabase.'));
   return data.usage;
+}
+
+async function serverSaveSupabaseUsageSettings(settings){
+  if(!sb)throw new Error('Chưa kết nối được máy chủ báo cáo dung lượng.');
+  const{data,error}=await invokeScfAuth({body:{action:'load_supabase_usage',operation:'save_settings',settings}});
+  if(error||!data?.ok)throw new Error(await serverFunctionErrorMessage(error,data,'Chưa lưu được cài đặt hạn mức Supabase.'));
+  return data.settings;
 }
 
 async function serverChangePassword(employeeId,currentPassword,newPassword,adminReset=false){

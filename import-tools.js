@@ -136,12 +136,51 @@ function normalizeOrderPrintTemplateText(value){
   return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/Đ/g,'D').replace(/đ/g,'d').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim().replace(/\s+/g,' ');
 }
 
-function scfOrderPrintProductName(order,line){
-  const originalName=String(line?.productName||'');
-  const customerText=normalizeOrderPrintTemplateText([order?.customer,order?.customerName].filter(Boolean).join(' '));
-  const productText=normalizeOrderPrintTemplateText(originalName);
-  const isSpecialCustomer=['BASAO','FOSECA'].some(name=>customerText.includes(name));
-  return isSpecialCustomer&&productText==='BANH CUON NHAN'?'BÁNH CUỐN':originalName;
+// V950: Tên & mã in theo khách hàng — lưu trong từng sản phẩm (product.customerNames = [{customerId,customerName,code,name}]).
+// Chỉ dùng khi in phiếu giao hàng và xuất Excel công nợ; đơn hàng / tổng hợp sản xuất giữ tên gốc.
+// Sản phẩm chưa lưu bảng này dùng quy tắc mặc định (trước đây viết cứng): BASAO, FOSECA và bảng mã YOUGSUN.
+const SCF_CUSTOMER_NAME_GROUPS={YOUGSUN:['YOUNGSUN','YOUGSUN','YOUSUNG','YOUNG SUN','YOUG SUN'],BASAO:['BASAO'],FOSECA:['FOSECA']};
+function scfCustomerNameGroup(text){
+  const value=' '+normalizeOrderPrintTemplateText(text)+' ';
+  for(const [group,names] of Object.entries(SCF_CUSTOMER_NAME_GROUPS))if(names.some(name=>value.includes(name)))return group;
+  return '';
+}
+function scfDefaultCustomerNames(productName){
+  const text=normalizeOrderPrintTemplateText(productName),rows=[];
+  if(text==='BANH PHO TUOI')rows.push({customerId:'',customerName:'BASAO',code:'',name:'PHỞ TƯƠI'});
+  if(text==='BANH CUON NHAN')rows.push({customerId:'',customerName:'BASAO',code:'',name:'BÁNH CUỐN'},{customerId:'',customerName:'FOSECA',code:'',name:'BÁNH CUỐN'});
+  const ys=typeof findYougsunProduct==='function'?findYougsunProduct(productName):null;
+  if(ys)rows.push({customerId:'',customerName:'YOUGSUN',code:ys.code,name:ys.name});
+  return rows;
+}
+function scfProductHasCustomerNames(product){return !!product&&Array.isArray(product.customerNames);}
+function scfProductCustomerNameRows(product){return scfProductHasCustomerNames(product)?product.customerNames:scfDefaultCustomerNames(product?.name);}
+function scfCustomerNameRowMatches(row,order,customer){
+  const rowId=String(row?.customerId||''),orderId=String(order?.customerId||order?.custId||customer?.id||'');
+  if(rowId&&orderId)return rowId===orderId;
+  const rowName=normalizeOrderPrintTemplateText(row?.customerName);if(!rowName)return false;
+  const orderText=[order?.customer,order?.customerName,customer?.name].filter(Boolean).join(' ');
+  const rowGroup=scfCustomerNameGroup(row.customerName),orderGroup=scfCustomerNameGroup(orderText);
+  if(rowGroup||orderGroup)return rowGroup===orderGroup;
+  return (' '+normalizeOrderPrintTemplateText(orderText)+' ').includes(' '+rowName+' ');
+}
+function scfPrintCatalog(products){
+  if(Array.isArray(products))return products;
+  return typeof window!=='undefined'&&Array.isArray(window.__SCF_PRODUCT_CATALOG)?window.__SCF_PRODUCT_CATALOG:[];
+}
+function scfPrintProductForLine(line,products){
+  const list=scfPrintCatalog(products),id=String(line?.productId||''),name=normalizeOrderPrintTemplateText(line?.productName);
+  return (id&&list.find(p=>String(p?.id||'')===id))||(name&&list.find(p=>normalizeOrderPrintTemplateText(p?.name)===name))||null;
+}
+// Trả {code,name,saved} theo khách của đơn, hoặc null nếu dùng tên gốc.
+function scfCustomerProductLabel(order,line,products,customer){
+  const product=scfPrintProductForLine(line,products);
+  const rows=product?scfProductCustomerNameRows(product):scfDefaultCustomerNames(line?.productName);
+  const row=rows.find(item=>scfCustomerNameRowMatches(item,order,customer)&&(String(item?.name||'').trim()||String(item?.code||'').trim()));
+  return row?{code:String(row.code||'').trim(),name:String(row.name||'').trim(),saved:scfProductHasCustomerNames(product)}:null;
+}
+function scfOrderPrintProductName(order,line,products,customer){
+  return scfCustomerProductLabel(order,line,products,customer)?.name||String(line?.productName||'');
 }
 
 function resolveOrderPrintTemplate(order,customer){
@@ -296,7 +335,11 @@ function buildPrintHTMLBody(template, order, company) {
   company = scfEscapePrintData(company || {});
   const co = company || {};
   // V893: dòng có số lượng HĐ = 0 không in lên phiếu giao hàng (mọi mẫu).
-  const lines = (order.lines || []).filter(l => l.productName && scfOrderPrintInvoiceQty(l) !== 0).map(l=>({...l,productName:scfOrderPrintProductName(order,l)}));
+  const lines = (order.lines || []).filter(l => l.productName && scfOrderPrintInvoiceQty(l) !== 0).map(l=>{
+    // V950: tên & mã theo khách hàng (bảng trong sản phẩm); không đổi dữ liệu đơn.
+    const label=scfCustomerProductLabel(order,l),product=scfPrintProductForLine(l);
+    return {...l,productName:label?.name||l.productName,customerPrintCode:label?.code||'',customerNamesSaved:scfProductHasCustomerNames(product)};
+  });
   const totalQty = lines.reduce((s,l) => s + scfOrderPrintInvoiceQty(l), 0);
   if(order.warehouseMerged){
     const rows=lines.map((line,index)=>'<tr><td>'+(index+1)+'</td><td>'+(line.warehouseSourcePointName||order.pointName||'')+'</td><td>'+(line.warehouseSourceDeliveryTime||order.deliveryTime||'')+'</td><td>'+line.productName+'</td><td>'+(line.unit||'')+'</td><td>'+scfOrderPrintInvoiceQty(line)+'</td><td></td><td>'+(line.note||'')+'</td></tr>').join('');
@@ -522,8 +565,10 @@ ${isSongCong ? '' : `<tr>
 
     // Build rows — dùng đúng bảng mã YOUGSUN, không dùng mã nội bộ SCF.
     const rows = lines.map((l,i) => {
-      const ys = findYougsunProduct(l.productName);
-      const yscode = ys ? ys.code : '';
+      // V950: mã & tên lấy từ bảng "Tên & mã in theo khách hàng" của sản phẩm (dòng YOUGSUN).
+      // Chỉ dò bảng mã cũ khi sản phẩm chưa lưu bảng này (vd. chọn tay mẫu YOUGSUN cho khách khác).
+      const ys = l.customerPrintCode||l.customerNamesSaved ? null : findYougsunProduct(l.productName);
+      const yscode = l.customerPrintCode || (ys ? ys.code : '');
       const ysname = ys ? ys.name : (l.productName||'');
       const ysunit = l.unit||'KG';
       const qty    = scfOrderPrintInvoiceQty(l);

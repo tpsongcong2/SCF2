@@ -57,6 +57,40 @@ function canViewProductionSourceOrders(user){
 function canViewProductionShiftWeight(user){
   return ['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase())||user?.productionShiftWeight===true;
 }
+// V951: công tắc Samsung / Điềm Thụy trong Tổng hợp sản xuất. Mặc định chỉ Admin; cấp thêm bằng productionTripGroup.
+function canUseProductionTripGroup(user){
+  return ['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase())||user?.productionTripGroup===true;
+}
+function scfProductionAreaGroup(text){
+  const name=String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'D').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+  return /^(DT|DIEM THUY|CHI HAI)( |$)/.test(name)?'dt':'samsung';
+}
+// Nhóm của đơn = nhóm chuyến (giống Đơn tổng: theo tên ca/chuyến). Đơn chưa xếp chuyến: theo khu vực của đơn / địa điểm.
+function scfProductionOrderGroupResolver(trips,customers){
+  const tripById=new Map((trips||[]).map(trip=>[String(trip.id),trip])),fallback=new Map();
+  for(const trip of trips||[])if(trip?.status!=='cancelled')for(const id of trip.orderIds||[])if(!fallback.has(String(id)))fallback.set(String(id),trip);
+  const norm=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/\s+/g,' ').trim();
+  const pointArea=order=>{
+    const cid=String(order.customerId||order.custId||''),pid=String(order.pointId||order.ptId||'');
+    const customer=(customers||[]).find(item=>cid?String(item.id)===cid:norm(item.name)&&norm(item.name)===norm(order.customer||order.customerName));
+    const point=(customer?.points||[]).find(item=>pid?String(item.id)===pid||(item.mergedPointIds||[]).map(String).includes(pid):norm(item.name)&&norm(item.name)===norm(order.pointName||order.address));
+    return point?.area||'';
+  };
+  const tripGroup=trip=>typeof scfTripImageGroup==='function'?scfTripImageGroup(trip):scfProductionAreaGroup(trip.shiftName||trip.shiftCode||trip.id);
+  return order=>{
+    const trip=order?.tripId?tripById.get(String(order.tripId)):order?.tripAssignMode==='manual'?null:fallback.get(String(order?.id));
+    if(trip&&trip.status!=='cancelled')return tripGroup(trip);
+    return scfProductionAreaGroup(order?.area||pointArea(order||{}));
+  };
+}
+function ProductionTripGroupSwitch({value,onChange}){
+  const on=value==='samsung'||value==='dt';
+  return h('div',{className:'production-trip-group',role:'group','aria-label':'Lọc nhóm Samsung / Điềm Thụy'},
+    h('span',{className:'production-trip-group-label'},'Nhóm chuyến'),
+    h('button',{type:'button',className:'production-trip-group-all'+(on?'':' on'),'data-scf-action':'view','aria-pressed':!on,onClick:()=>onChange('all')},'Tất cả'),
+    h('button',{type:'button',className:'trip-summary-group-toggle production-trip-group-toggle '+(value==='dt'?'dt':value==='samsung'?'samsung':'off'),'data-scf-action':'view','aria-label':'Đổi nhóm Samsung / Điềm Thụy','aria-pressed':value==='dt',title:on?'Bấm để đổi nhóm':'Bấm để chỉ xem Samsung',onClick:()=>onChange(value==='samsung'?'dt':'samsung')},
+      value==='dt'?[h('span',{key:'t'},'Điềm Thụy'),h('span',{key:'k',className:'knob'})]:[h('span',{key:'k',className:'knob'}),h('span',{key:'t'},'Samsung')]));
+}
 function scfClosingGroupSafe(group){const n=String(group||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();return n==='ca dem'?'night':n==='ca chieu'?'afternoon':'';}
 function scfProductionShortShiftName(name){return String(name||'').replace(/^Ca\s+/i,'').replace(/^./,letter=>letter.toLocaleUpperCase('vi-VN'));}
 function scfProductionShiftChoices(rules){
@@ -259,6 +293,11 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
   // V904: ô Tổng hợp SX nhảy theo ngày SX của ngày giao đang liên kết.
   if(typeof useScfSplitDate==='function')useScfSplitDate('prod',scfSplitIso(date),iso=>setDate(vnDateFromISO(iso)));
   const[workshop,setWorkshop]=useState('all');
+  // V951: công tắc nhóm chuyến (nhớ lựa chọn trên máy). Không có quyền hoặc đang xem bản lưu thì luôn là Tất cả.
+  const canTripGroup=!snapshotReadOnly&&canUseProductionTripGroup(currentUser);
+  const[tripGroupChoice,setTripGroupChoice]=useState(()=>{try{const saved=localStorage.getItem('scf_prod_trip_group');return ['samsung','dt'].includes(saved)?saved:'all';}catch{return 'all';}});
+  const tripGroup=canTripGroup?tripGroupChoice:'all';
+  const changeTripGroup=value=>{setTripGroupChoice(value);try{localStorage.setItem('scf_prod_trip_group',value);}catch{}};
   const canEditActual=!snapshotReadOnly&&canWrite(currentUser?.role,'prodsummary',currentUser?.permLevels);
   const showShiftWeight=canViewProductionShiftWeight(currentUser);
   const showSourceOrders=canViewProductionSourceOrders(currentUser);
@@ -345,7 +384,12 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     );
   };
 
-  const builtRows=React.useMemo(()=>preparedRows&&preparedDate===date?preparedRows:scfBuildProductionRows({orders,products,prodCats,prodShifts,prodShiftRules,stock,date}),[orders,products,prodCats,prodShifts,prodShiftRules,stock,date,preparedRows,preparedDate,globalThis.window?.__SCF_TRIPS,globalThis.window?.__SCF_SHIFTS]);
+  const groupOrders=React.useMemo(()=>{
+    if(tripGroup==='all')return orders;
+    const groupOf=scfProductionOrderGroupResolver(globalThis.window?.__SCF_TRIPS||[],globalThis.window?.__SCF_CUSTOMERS||[]);
+    return (orders||[]).filter(order=>groupOf(order)===tripGroup);
+  },[orders,tripGroup,globalThis.window?.__SCF_TRIPS,globalThis.window?.__SCF_CUSTOMERS]);
+  const builtRows=React.useMemo(()=>preparedRows&&preparedDate===date&&tripGroup==='all'?preparedRows:scfBuildProductionRows({orders:groupOrders,products,prodCats,prodShifts,prodShiftRules,stock,date}),[groupOrders,tripGroup,products,prodCats,prodShifts,prodShiftRules,stock,date,preparedRows,preparedDate,globalThis.window?.__SCF_TRIPS,globalThis.window?.__SCF_SHIFTS]);
   const prodOrder=Object.fromEntries(products.map((p,i)=>[p.id,i]));
   const sortByProdOrder=(a,b)=>scfProductionProductGroupRank(a)-scfProductionProductGroupRank(b)||(prodOrder[a.productId]??9999)-(prodOrder[b.productId]??9999);
   const timedRows=React.useMemo(()=>{const allocated=scfProductionAllocateStock(builtRows,stockByProductId,rules,stockClock);return builtRows.map(row=>{const item={...row,stockMetrics:allocated.get(row)};return {...item,display:scfProductionProductDisplay({...item,rows:[item]})};});},[builtRows,stock,rules,stockClock]);
@@ -395,6 +439,8 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
 
   const workshopLabel=workshop==='bun'?'Xưởng bún':workshop==='banh'?'Xưởng bánh':workshop==='bot'?'Xưởng bột gạo':'Tất cả xưởng';
   const selectedShiftLabel=scfProductionShiftChoices(rules).find(choice=>choice.value===shift)?.label||'Chưa xác định';
+  const tripGroupLabel=tripGroup==='dt'?'Điềm Thụy':tripGroup==='samsung'?'Samsung':'';
+  const scopeLabel=workshopLabel+' · '+selectedShiftLabel+(tripGroupLabel?' · '+tripGroupLabel:'');
   const totalWeightKg=rows.reduce((sum,row)=>sum+(row.weightKg||0),0);
   const unknownWeightLines=rows.reduce((sum,row)=>sum+(row.unknownWeightLines||0),0);
   const mobileProductMap=new Map();
@@ -410,9 +456,9 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
   const stockQtyText=value=>value===null?'—':Number(value).toLocaleString('vi-VN',{maximumFractionDigits:3});
   const printSummary=()=>{
     if(!rows.length)return;
-    const html=scfProductionSummaryPrintHtml(shiftGroups,date,workshopLabel+' · '+selectedShiftLabel,readActualQty,readBadQty);
+    const html=scfProductionSummaryPrintHtml(shiftGroups,date,scopeLabel,readActualQty,readBadQty);
     if(window.scfShouldUsePrintAgent?.()){
-      window.scfQueueA4Print(html,{title:'Đơn sản xuất tổng · '+date+' · '+workshopLabel}).then(()=>window.showToast('Đã gửi đơn sản xuất tổng tới máy in.','success')).catch(error=>window.showToast(error?.message||'Chưa in được đơn sản xuất.','error'));return;
+      window.scfQueueA4Print(html,{title:'Đơn sản xuất tổng · '+date+' · '+workshopLabel+(tripGroupLabel?' · '+tripGroupLabel:'')}).then(()=>window.showToast('Đã gửi đơn sản xuất tổng tới máy in.','success')).catch(error=>window.showToast(error?.message||'Chưa in được đơn sản xuất.','error'));return;
     }
     const popup=window.open('','_blank','width=1100,height=800');
     if(!popup){window.showToast('Cho phép cửa sổ in để in đơn sản xuất tổng.','warn');return;}
@@ -427,11 +473,12 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
         h(ProductionShiftFilter,{value:shift,rules,onChange:setShift}))),
         h(F,{label:'Xưởng sản xuất'},h('div',{className:'production-workshop-print'},h('select',{'aria-label':'Xưởng sản xuất',value:workshop,onChange:event=>{setWorkshop(event.target.value);onClosingWorkshopChange?.(['banh','bot'].includes(event.target.value)?event.target.value:'bun');}},h('option',{value:'all'},'Tất cả xưởng'),h('option',{value:'bun'},'Xưởng bún'),h('option',{value:'banh'},'Xưởng bánh · Phở, bánh cuốn'),h('option',{value:'bot'},'Xưởng bột gạo')),h('button',{type:'button',className:'bp production-mobile-print','data-scf-action':'view','aria-label':'In đơn sản xuất tổng',title:'In đơn sản xuất tổng',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}))))
 
-      )
+      ),
+      canTripGroup&&h(ProductionTripGroupSwitch,{value:tripGroup,onChange:changeTripGroup})
     ),
     h('button',{type:'button',className:'bp production-summary-print','data-scf-action':'view',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}),' In đơn sản xuất tổng'),
     rows.length>0&&h('div',{className:'production-mobile-only production-unified-summary'},
-      h('div',{className:'production-mobile-scope'},h('b',null,workshopLabel+' · '+selectedShiftLabel),showShiftWeight&&h('strong',{className:'production-scope-weight','aria-label':unknownWeightLines?'Tổng khối lượng đã quy đổi, còn dòng thiếu quy cách':'Tổng khối lượng quy đổi'},(unknownWeightLines?'Đã quy đổi: ':'Tổng: ')+totalWeightKg.toLocaleString('vi-VN',{maximumFractionDigits:3})+' kg')),
+      h('div',{className:'production-mobile-scope'},h('b',null,scopeLabel),showShiftWeight&&h('strong',{className:'production-scope-weight','aria-label':unknownWeightLines?'Tổng khối lượng đã quy đổi, còn dòng thiếu quy cách':'Tổng khối lượng quy đổi'},(unknownWeightLines?'Đã quy đổi: ':'Tổng: ')+totalWeightKg.toLocaleString('vi-VN',{maximumFractionDigits:3})+' kg')),
       showShiftWeight&&unknownWeightLines>0&&h('small',{className:'production-weight-warning',role:'status'},unknownWeightLines+' dòng chưa có khối lượng quy đổi. Cần khai báo kg/đơn vị trong danh mục sản phẩm để tính đủ tổng.'),
       showShiftWeight&&h('div',{className:'production-family-weights','aria-label':'Khối lượng theo loại sản phẩm'},...familyWeights.map(family=>h('span',{key:family.rank},family.label+': ',h('b',null,stockQtyText(family.kg)+' kg')))),
       h('div',{className:'production-inventory-columns','aria-hidden':true},h('span',null,'Sản phẩm'),h('b',null,'SL đặt'),h('b',null,stockColumnLabel),h('b',null,'SL cần SX'),h('span')),
@@ -459,11 +506,12 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
           )
         )))
       )),
+      tripGroupLabel&&h('small',{className:'production-mobile-footnote production-trip-group-note'},'Đang xem riêng nhóm '+tripGroupLabel+': chỉ tính đơn thuộc chuyến '+tripGroupLabel+' (đơn chưa xếp chuyến tính theo khu vực địa điểm). Tồn được trừ vào nhóm đang xem.'),
       h('small',{className:'production-mobile-footnote'},'SL cần SX = SL đặt − Tồn sử dụng (tối thiểu 0). Đêm lấy tồn 1h. Chiều lấy tồn 9h; sau 13h, nếu đã cập nhật thì thay bằng tồn 13h cùng ngày. Không cộng tồn 9h và 13h. Phân bổ cho Sớm trước, Muộn chỉ dùng phần còn lại. Mã lẻ tính từng dòng đơn.')
     ),
     rows.length===0?h('div',{style:{textAlign:'center',padding:'3rem',color:'var(--tx2)',background:'#fff',borderRadius:'var(--rl)',border:'.5px solid var(--bd)'}},
       h('i',{className:'ti ti-clipboard-x',style:{fontSize:56,display:'block',marginBottom:'1rem',color:'var(--pri2)'}}),
-      'Không có dữ liệu sản xuất cho ngày '+date
+      'Không có dữ liệu sản xuất cho ngày '+date+(tripGroupLabel?' · nhóm '+tripGroupLabel:'')
     ):h('div',{className:'production-desktop-only production-summary-legacy'},
       h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:'1rem',marginBottom:'1.25rem'}},
         majorGroups.map(g=>h('div',{key:'sum_'+g.name,className:'card',style:{padding:'1rem',border:`1px solid ${g.hasInvalid?'#FCA5A5':g.color}`,boxShadow:'none',background:'linear-gradient(180deg,#fff,rgba(255,255,255,.96))'}},

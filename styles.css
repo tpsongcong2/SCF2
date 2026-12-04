@@ -2426,3 +2426,82 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 /* V935: khung Mở chốt tại màn 10 ngày */
 .goods-reopen-modal{display:flex;flex-direction:column;gap:10px}
 .goods-reopen-modal textarea{width:100%;min-height:80px}
+
+/* V948: Hạn mức Supabase & cảnh báo */
+.scf-usage-banner{display:flex;align-items:center;gap:10px;padding:9px 14px;margin:0 0 10px;border-radius:10px;font-size:13px;border:1px solid}
+.scf-usage-banner.warn{background:#fff7e6;border-color:#f3c46b;color:#7a4b00}
+.scf-usage-banner.danger{background:#fff1f0;border-color:#f3a59e;color:#9b1c13}
+.scf-usage-banner>i{font-size:20px}
+.scf-usage-banner-text{flex:1;min-width:0}
+.scf-usage-cycle{font-size:13px;margin:0 0 10px}
+.scf-usage-alerts{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.scf-usage-alert{padding:9px 12px;border-radius:8px;font-size:13px;border:1px solid}
+.scf-usage-alert.danger{background:#fff1f0;border-color:#f3a59e;color:#9b1c13;font-weight:600}
+.scf-usage-alert.warn{background:#fff7e6;border-color:#f3c46b;color:#7a4b00;font-weight:600}
+.scf-usage-alert.info{background:#f2f6fb;border-color:#c9d8ea;color:#31506f}
+.scf-usage-alert.ok{background:#eefaf3;border-color:#a9dcbf;color:#11643f}
+.scf-usage-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-bottom:12px}
+.scf-usage-card{padding:14px}
+.scf-usage-card-title{font-size:13px;font-weight:700;display:flex;justify-content:space-between;gap:8px}
+.scf-usage-src{font-size:10px;font-weight:600;color:var(--tx2);background:var(--bg2);border-radius:99px;padding:2px 8px;white-space:nowrap}
+.scf-usage-card-value{font-size:22px;font-weight:800;margin-top:6px}
+.scf-usage-card-value small{font-size:14px;font-weight:600;color:var(--tx2)}
+.scf-usage-card-meta{font-size:12px;color:var(--tx2);margin-top:4px}
+.scf-usage-card-note{font-size:11px;color:var(--tx2);margin-top:6px;font-style:italic}
+.scf-usage-bar{position:relative;height:9px;background:var(--bg2);border-radius:99px;overflow:hidden;margin:8px 0 4px;min-width:80px}
+.scf-usage-bar-used,.scf-usage-bar-proj{position:absolute;left:0;top:0;bottom:0;border-radius:99px}
+.scf-usage-bar-proj{background:repeating-linear-gradient(45deg,#f3c46b55,#f3c46b55 4px,#f3c46b22 4px,#f3c46b22 8px)}
+.scf-usage-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:12px}
+.scf-usage-chart{padding:12px}
+.scf-usage-chart-title{font-size:13px;font-weight:700;margin-bottom:8px}
+.scf-usage-chart-title span{font-weight:500;color:var(--tx2);font-size:11px}
+.scf-usage-bars{position:relative;display:flex;align-items:flex-end;gap:3px;height:140px;padding-bottom:16px}
+.scf-usage-col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;min-width:6px}
+.scf-usage-col span{position:absolute;bottom:-16px;font-size:9px;color:var(--tx2)}
+.scf-usage-col-fill{width:100%;background:#2f8f6b;border-radius:3px 3px 0 0}
+.scf-usage-col-fill.over{background:#d9534f}
+.scf-usage-col-fill.today{outline:2px solid #1d4ed8}
+.scf-usage-budget{position:absolute;left:0;right:0;border-top:2px dashed #d9534f;z-index:1;pointer-events:none}
+.scf-usage-section-title{font-weight:700;margin-bottom:8px}
+.scf-usage-page .card{margin-bottom:12px}
+
+/* V950: Tên & mã in theo khách hàng (form sản phẩm) */
+.product-customer-names{background:#fffaf0;border:1px solid #f1dcb0;border-radius:10px;padding:10px 12px;margin:10px 0}
+.product-customer-names-title{font-weight:700;font-size:13.5px}
+.product-customer-names-help{font-size:12px;color:var(--tx2);margin:3px 0 8px}
+.product-customer-names-seeded{font-size:12px;background:#eef5ff;border:1px solid #c9daf3;color:#2b4c74;border-radius:7px;padding:6px 9px;margin-bottom:8px}
+.product-customer-names-table{width:100%;border-collapse:collapse}
+.product-customer-names-table th{font-size:11.5px;text-align:left;color:var(--tx2);font-weight:600;padding:4px}
+.product-customer-names-table td{padding:3px 4px;vertical-align:middle}
+.product-customer-names-table td:nth-child(1){width:36%}.product-customer-names-table td:nth-child(2){width:20%}.product-customer-names-table td:last-child{width:32px}
+.product-customer-names-table select,.product-customer-names-table input{width:100%;min-width:0}
+.product-customer-names-empty{font-size:12px;color:var(--tx2);padding:4px 0}
+.product-customer-names-add{margin-top:8px;border-style:dashed}
+
+.product-form-row{display:grid;gap:0 1rem;align-items:start}
+.product-form-row-main{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr)}
+.product-form-row-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.product-form-row-2{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+@media(max-width:760px){.product-form-row-main,.product-form-row-3,.product-form-row-2{grid-template-columns:1fr}}
+/* V951: công tắc Samsung / Điềm Thụy trong Tổng hợp sản xuất */
+.production-trip-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--bd)}
+.production-trip-group-label{font-size:13px;font-weight:600;color:var(--tx2);margin-right:2px}
+.production-trip-group-all{height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--bd);background:#fff;color:var(--tx2);font-weight:700;font-size:13px}
+.production-trip-group-all.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.production-trip-group .production-trip-group-toggle{margin-left:0;height:36px}
+.production-trip-group .production-trip-group-toggle.off{background:#c8d1ce;color:#33463f!important;padding-right:14px}
+.production-trip-group-note{color:#1f5f8f!important;font-weight:600}
+/* V951: lịch sử sửa từng dòng Tên & mã in theo khách hàng */
+.product-customer-names-history-cell{width:44px;text-align:center}
+.product-customer-names-history-cell .bi{position:relative;color:var(--pri)}
+.product-customer-names-history-cell .bi.on{background:#e3f2ea}
+.product-customer-names-history-count{position:absolute;top:-4px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--pri);color:#fff;font-size:10px;line-height:16px;font-weight:700}
+.product-customer-names-history-row>td{background:#fff;padding:10px 12px!important;border-top:0}
+.product-customer-names-history-title{font-size:12px;font-weight:700;color:var(--pri3);margin-bottom:8px}
+.product-customer-names-history .order-history-item{padding-bottom:10px}
+.product-customer-names-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.product-customer-names-deleted{margin-top:8px;display:grid;gap:6px}
+.product-customer-names-deleted details{background:#fff;border:1px solid var(--bd);border-radius:8px;padding:6px 10px;font-size:12px}
+.product-customer-names-deleted summary{cursor:pointer;color:#7a2d2d}
+.product-customer-names-deleted .order-history-list{margin-top:8px}
+.product-customer-names-history-row>td{width:auto!important}

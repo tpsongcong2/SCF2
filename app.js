@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V947';
+const SCF_BUILD_VERSION='V951';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -36,7 +36,7 @@ const SCF_PAGE_DATA={
   attendance:['attendance','attendance_requests','work_schedules','attendance_closings'],attendance_settings:['attendance','work_schedules'],attendance_report:['attendance','attendance_requests','attendance_closings'],attendance_today:['attendance','leaves','attendance_requests','work_schedules'],work_schedule:['work_schedules'],attendance_closing:['attendance','attendance_requests','attendance_closings','work_schedules'],workreport_total:['attendance','attendance_requests','attendance_closings'],
   advances:['advances'],rewards:['rewards'],employee_errors:['employee_errors'],employee_uniforms:['employee_uniforms'],leaves:['leaves'],
   materials:['materials','purchases'],assets:['assets'],garages:['garages'],
-  products:['products','prodcats'],depts:['depts','workcats'],workcats:['workcats','depts'],
+  products:['products','prodcats','customers'],depts:['depts','workcats'],workcats:['workcats','depts'],
   customers:['customers','shifts','orders','areas'],areas:['areas','customers','orders'],
   prodshifts:['prod_shifts','prod_shift_rules','orders','customers','products','shifts','trips'],deliveryrules:['delivery_rules'],deliverysequence:['customers','areas','shifts'],
   tasks:['tasks','workcats'],notifications:[],userguide:[],
@@ -66,7 +66,8 @@ SCF_PAGE_DATA['trip-settings']=['shifts'];
 SCF_PAGE_DATA.split=[...new Set(['delivery','prodsummary','invoicereport','marketsales'].flatMap(key=>SCF_PAGE_DATA[key]||[]))];
 function scfPageDataKeys(page,allKeys){
   const keys=['company','ui_settings','notifications'];
-  if(page==='backup'||page==='dbusage')return [...new Set([...keys,...allKeys])];
+  // V948: Báo cáo dung lượng không tải toàn bộ dữ liệu nữa (máy chủ tự đo dung lượng từng nhóm).
+  if(page==='backup')return [...new Set([...keys,...allKeys])];
   if(page.startsWith('attp_'))return keys;
   if(PROCESS_POST_KEYS[page])keys.push(PROCESS_POST_KEYS[page].replace(/^scf_/,''));
   else keys.push(...(SCF_PAGE_DATA[page]||[]));
@@ -268,7 +269,7 @@ function scfLoadOptionalScript(name,url,failMessage='Chưa tải được công 
 // Sửa một tệp dưới đây thì tăng ?v= tại đây (không còn trong index.html; sw.js vẫn lưu sẵn để dùng khi mất mạng).
 // V921: đơn giải trình tải ngầm khi mở trang chấm công (trang hiện ngay, không chờ).
 const SCF_ATTENDANCE_REQUESTS_SCRIPT='./attendance-requests.js?v=925';
-const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=916'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=928'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=927'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
+const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=916'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=950'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=927'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
 const SCF_LAZY_PAGE_SCRIPTS={attendance_closing:['attendance-closing.js'],work_schedule:['work-schedule.js'],attendance_today:['attendance-today.js'],workrules:['work-rules.js'],driverprintlog:['driver-print-history.js'],attp_audit:['attp-audit.js','attp-documents.js'],attp_claims:['attp-audit.js','attp-documents.js'],attp_process:['attp-audit.js','attp-documents.js'],attp_standards:['attp-audit.js','attp-documents.js'],attp_daily:['attp-audit.js','attp-documents.js'],attp_legal:['attp-audit.js','attp-documents.js'],personnel:['personnel.js'],depts:['organization.js'],customers:['organization.js'],areas:['organization.js'],workcats:['organization.js'],tasks:['organization.js'],notifications:['notifications.js'],userguide:['user-guide.js'],nccs:['navigation-reports.js'],nccgoods:['navigation-reports.js'],purchaseorders:['navigation-reports.js'],purchasegoods:['navigation-reports.js'],fuelpurchases:['navigation-reports.js'],fuelreport:['navigation-reports.js'],purchasereport:['navigation-reports.js'],maintreport:['navigation-reports.js'],materialusage:['navigation-reports.js'],powderdebtreport:['navigation-reports.js'],orderdetail:['order-detail.js'],salesreport:['navigation-reports.js'],marketsales:['navigation-reports.js'],invoicereport:['navigation-reports.js'],prodreport:['production-closing.js'],prodbom:['production-recipes.js'],prodsummary:['production-closing.js'],syncreport:['navigation-reports.js'],dbusage:['navigation-reports.js'],split:['navigation-reports.js','production-closing.js']};
 async function scfLoadPageScripts(page){
   // Nạp tuần tự theo thứ tự cũ trong index.html (attp-audit trước attp-documents).
@@ -520,6 +521,8 @@ function App(){
   const[garages,_sg]=useState([]);
   const[prodCats,_spc]=useState(DEF_PRODCATS);
   const[products,_sp]=useState(DEF_PRODUCTS);
+  // V950: phiếu in dùng danh mục sản phẩm để lấy tên & mã in theo khách hàng.
+  useEffect(()=>{if(Array.isArray(products)&&products.length)window.__SCF_PRODUCT_CATALOG=products;},[products]);
   const[prodShifts,_sps]=useState(DEF_PROD_SHIFTS);
   const[prodShiftRules,_spr]=useState(DEF_PROD_SHIFT_RULES);
   const[areas,_sar]=useState(DEF_AREAS);
@@ -1206,7 +1209,7 @@ function App(){
         canAccess(cu.role,'assets',cu.permissions)&&page==='assets'&&h(AssetsTab,{assets,setAssets,currentUser:cu}),
         canAccess(cu.role,'garages',cu.permissions)&&page==='garages'&&h(GaragesTab,{garages,setGarages}),
         canAccess(cu.role,'depts',cu.permissions)&&page==='depts'&&h(DeptsTab,{depts,setDepts,employees,workcats}),
-        canAccess(cu.role,'products',cu.permissions)&&page==='products'&&h(ProductsTab,{products,setProducts,prodCats,setProdCats}),
+        canAccess(cu.role,'products',cu.permissions)&&page==='products'&&h(ProductsTab,{products,setProducts,prodCats,setProdCats,customers,currentUser:cu}),
         canAccess(cu.role,'customers',cu.permissions)&&page==='customers'&&h(CustomersTab,{customers,setCustomers,shifts,orders,areas,cu}),
         canAccess(cu.role,'areas',cu.permissions)&&page==='areas'&&h(AreasTab,{areas,setAreas,customers,setCustomers,orders}),
         canAccess(cu.role,'prodshifts',cu.permissions)&&page==='prodshifts'&&h(ProdShiftsTab,{prodShifts,setProdShifts,prodShiftRules,setProdShiftRules,orders,customers,products,shifts,setShifts,currentUser:cu}),
@@ -1301,6 +1304,8 @@ canAccess(cu.role,'cashflowreport',cu.permissions)&&page==='cashflowreport'&&h(F
         className:'content'+(menuHidden?' compact-top':'')+(page!=='welcome'?' mobile-subpage-content':'')+(page==='split'?' content-split':(readOnly?' scf-readonly':'')+(activeLevel!=='rwd'?' scf-no-delete':'')),
         onClickCapture:e=>{if(page!=='split')guardPermissionAction(e,cu.role,page,cu.permLevels);}
       },
+        // V948: dải cảnh báo hạn mức Supabase cho Admin (tăng đột biến, dự báo vượt hạn mức tháng).
+        cu.role==='admin'&&!isFaceMask&&typeof ScfUsageAlertBanner==='function'&&h(ScfUsageAlertBanner,{key:'usage-'+cu.id,onOpen:()=>setPage('dbusage')}),
         !pageReady&&page==='prodsummary'&&canOpenCurrentPage(cu)&&preparedProductionPage?.ownerKey===scfQuickSummaryAccessKey(cu)?h('div',null,h('p',{className:'summary-cache-updated',role:'status'},'Bản đã lưu · Cập nhật lúc '+scfSummaryUpdatedLabel(preparedProductionPage.updatedAt)+' · Đang đối chiếu dữ liệu mới…'),pageError&&h('p',{role:'alert'},pageError),h(ProductionSummaryTab,{...preparedProductionPage.payload.data,currentUser:cu,preparedRows:preparedProductionPage.payload.rows,preparedDate:preparedProductionPage.payload.date,snapshotReadOnly:true})):!pageReady?h('div',{className:'card',role:pageError?'alert':'status',style:{padding:24}},
           h('p',null,pageError||'Đang tải dữ liệu '+(PTITLES[page]||'màn hình')+'…'),
           pageError&&h('button',{className:'bp',onClick:()=>{if(scfMissingPageComponents(page).length&&!SCF_LAZY_PAGE_SCRIPTS[page])location.reload();else setPageAttempt(v=>v+1);}},'Thử tải lại')
