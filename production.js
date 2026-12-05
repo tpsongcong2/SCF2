@@ -307,6 +307,12 @@ function scfProductionDefaultPeriod(now=new Date()){
   const date=String(day.getUTCDate()).padStart(2,'0')+'/'+String(day.getUTCMonth()+1).padStart(2,'0')+'/'+day.getUTCFullYear();
   return {date,shift:hour>=22||hour<8?'__group_night':hour>=10&&hour<20?'__group_afternoon':'all'};
 }
+// V961: lùi / tiến 1 ngày cho ô ngày Tổng hợp SX (ngày dạng DD/MM/YYYY).
+function scfProductionShiftDate(value,offset){
+  const m=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!m)return value;
+  const d=new Date(Date.UTC(+m[3],+m[2]-1,+m[1]+offset));
+  return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')+'/'+d.getUTCFullYear();
+}
 function scfProductionDefaultShift(now=new Date()){return scfProductionDefaultPeriod(now).shift;}
 function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftRules,prodActuals,setProdActuals,stock,currentUser,onOpenClosing,onClosingWorkshopChange,preparedRows=null,preparedDate='',snapshotReadOnly=false}){
   const initialPeriod=React.useMemo(()=>scfProductionDefaultPeriod(),[]);
@@ -498,7 +504,10 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     h('div',{className:'card production-summary-filters',style:{marginBottom:'1.25rem'}},
       h('div',{className:'g3'},
         h(F,{label:'Ngày – ca sản xuất'},h('div',{className:'production-date-shift','aria-label':'Lọc ngày và ca sản xuất'},
-        h('input',{type:'date','aria-label':'Ngày sản xuất',disabled:snapshotReadOnly,value:toIsoDate(date),onChange:e=>setDate(vnDateFromISO(e.target.value)||''),placeholder:'DD/MM/YYYY'}),
+        h('div',{className:'production-date-stepper'},
+          h('button',{type:'button',className:'production-date-step','data-scf-action':'view','aria-label':'Lùi 1 ngày',title:'Lùi 1 ngày',disabled:snapshotReadOnly||!date,onClick:()=>setDate(d=>scfProductionShiftDate(d,-1))},'«'),
+          h('input',{type:'date','aria-label':'Ngày sản xuất',disabled:snapshotReadOnly,value:toIsoDate(date),onChange:e=>setDate(vnDateFromISO(e.target.value)||''),placeholder:'DD/MM/YYYY'}),
+          h('button',{type:'button',className:'production-date-step','data-scf-action':'view','aria-label':'Tiến 1 ngày',title:'Tiến 1 ngày',disabled:snapshotReadOnly||!date,onClick:()=>setDate(d=>scfProductionShiftDate(d,1))},'»')),
         h(ProductionShiftFilter,{value:shift,rules,onChange:setShift}))),
         /* V954: bỏ chữ Xưởng sản xuất */h('div',{className:'fl production-workshop-field'},h('label',{className:'production-workshop-spacer','aria-hidden':true},'\u00a0'),h('div',{className:'production-workshop-print'},canTripGroup&&h(ProductionTripGroupSwitch,{value:tripGroup,onChange:changeTripGroup}),allowedWorkshops.length?h(ProductionWorkshopSwitch,{options:allowedWorkshops,value:workshop,onChange:changeWorkshop}):h('span',{className:'trip-summary-group-toggle production-cycle-toggle production-workshop-toggle off','aria-label':'Chưa được cấp xưởng nào'},h('span',{className:'knob'}),h('span',null,'Chưa cấp xưởng')),h('button',{type:'button',className:'bp production-mobile-print','data-scf-action':'view','aria-label':'In đơn sản xuất tổng',title:'In đơn sản xuất tổng',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}))))
 

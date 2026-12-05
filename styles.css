@@ -2530,3 +2530,23 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .attendance-face-sample-guide.done{background:#EAF3DE;border-color:#B7DFC8;color:#3B6D11}
 .attendance-face-sample-guide ol{margin:4px 0 4px 18px;padding:0}
 .attendance-face-need-samples{font-size:11px;color:#B26A00;margin-top:3px;font-weight:600}
+/* V960: lọc Tên sản phẩm có ô gõ + TP / HH / nhóm HH */
+.delivery-product-filter{display:flex;flex-direction:column;gap:8px}
+.delivery-product-filter-kinds{display:flex;gap:6px}
+.delivery-column-filter-popup .delivery-product-filter-kinds button{flex:1;padding:5px 6px;border:1px solid var(--bd);border-radius:16px;background:#fff;font-weight:700;font-size:12px}
+.delivery-column-filter-popup .delivery-product-filter-kinds button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.delivery-product-filter-list{max-height:300px;overflow-y:auto;display:flex;flex-direction:column;border:1px solid var(--bd);border-radius:6px}
+.delivery-column-filter-popup .delivery-product-filter-list button{display:flex;justify-content:space-between;align-items:center;gap:6px;text-align:left;border:0;border-bottom:1px solid var(--bd);border-radius:0;background:#fff;font-size:12.5px;padding:7px 9px;font-weight:500}
+.delivery-column-filter-popup .delivery-product-filter-list button.on{background:#e3f2ea;color:#174b38;font-weight:700}
+.delivery-product-filter-tag{flex:none;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.delivery-product-filter-tag.tp{background:#e3f2ea;color:#1f6c4d}
+.delivery-product-filter-tag.hh{background:#fff1d6;color:#8a5a00}
+.delivery-product-filter-empty{padding:10px;color:var(--tx2);font-size:12px;text-align:center}
+.delivery-column-filter-popup:has(.delivery-product-filter){width:340px}
+/* V961: nút « » lùi / tiến ngày trong Tổng hợp sản xuất */
+.production-date-stepper{display:flex;align-items:stretch;gap:4px;min-width:0}
+.production-date-stepper input{flex:1 1 auto;min-width:0}
+.production-date-step{flex:none;width:38px;padding:0!important;display:inline-flex;align-items:center;justify-content:center;font-size:20px!important;font-weight:700;line-height:1;border:1px solid var(--bd);border-radius:var(--r);background:#fff;color:var(--pri)}
+.production-date-step:disabled{opacity:.45}
+@media(max-width:768px){.production-date-step{width:40px;min-height:44px}}
+@media(max-width:520px){.production-summary-filters .production-date-shift{grid-template-columns:minmax(0,1fr)!important}}

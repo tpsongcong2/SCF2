@@ -1,4 +1,4 @@
-const CACHE = 'scf-v959';
+const CACHE = 'scf-v961';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,7 @@ const ASSETS = [
   './vendor/supabase.min.js?v=358',
   './vendor/react.production.min.js?v=358',
   './vendor/react-dom.production.min.js?v=358',
-  './styles.css?v=958',
+  './styles.css?v=961',
   './runtime.js?v=910',
   './storage.js?v=925',
   './android-print.js?v=860',
@@ -49,7 +49,7 @@ const ASSETS = [
   './quotations.js',
   './finance.js?v=927',
   './accounting-mobile.js?v=945',
-  './delivery-orders.js?v=959',
+  './delivery-orders.js?v=960',
   './delivery-fast-entry.js?v=751',
   './delivery-catalog-edit.js?v=733',
   './qrcode.min.js?v=357',
@@ -69,13 +69,13 @@ const ASSETS = [
   './summary-cache.js?v=887',
   './production-alerts.js?v=924',
   './attendance-reminders.js?v=924',
-  './production.js?v=956',
+  './production.js?v=961',
   './production-recipes.js?v=590',
   './production-assignments.js?v=644',
   './permissions.js?v=959',
   './split-view.js?v=904',
   './permission-settings.js?v=956',
-  './app.js?v=959',
+  './app.js?v=961',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
@@ -88,7 +88,7 @@ const ASSETS = [
 // thật sự cần tới; tránh tải lặp toàn bộ ứng dụng và ba bản font ngay lần mở đầu.
 const PRECACHE_ASSETS = [
   './index.html',
-  './styles.css?v=958',
+  './styles.css?v=961',
   './vendor/tabler-icons.min.css?v=394'
 ];
 

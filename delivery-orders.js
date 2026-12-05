@@ -3227,6 +3227,35 @@ function DeliveryCheckboxFilter({label,options,selected,onChange}){
     h('label',{style:{display:'flex',gap:6,alignItems:'center',padding:'6px 0'}},h('input',{type:'checkbox',checked:!selected.length,'aria-label':'Tất cả '+label.toLowerCase(),onChange:()=>onChange([]),style:{width:'auto',minHeight:0}}),'Tất cả / Bỏ lọc'),
     h('div',{style:{maxHeight:170,overflowY:'auto'}},visible.length?visible.map(([value,text])=>h('label',{key:value,style:{display:'flex',gap:6,alignItems:'center',padding:'5px 0',fontSize:12}},h('input',{type:'checkbox',checked:selected.includes(value),'aria-label':label+': '+text,onChange:e=>onChange(e.target.checked?[...new Set([...selected,value])]:selected.filter(item=>item!==value)),style:{width:'auto',minHeight:0}}),text)):h('small',null,'Không có kết quả')));
 }
+// V960: lọc Tên sản phẩm — gõ tên/mã để tìm, phân loại Thành phẩm (TP) / Hàng hóa (HH) và nhóm HH.
+function scfDeliveryProductFilterIndex(names,products,prodCats){
+  const byName=new Map();for(const product of products||[]){const key=normalizeLookupText(product?.name||'');if(key&&!byName.has(key))byName.set(key,product);}
+  return (names||[]).map(name=>{
+    const product=byName.get(normalizeLookupText(name));
+    const goods=!!product&&typeof isGoodsProduct==='function'&&isGoodsProduct(product,prodCats||[]);
+    return {name,goods,group:goods?String(product?.goodsGroup||'').trim():'',code:String(product?.code||'')};
+  });
+}
+function scfDeliveryProductFilterVisible(index,{search='',kind='all',group=''}={}){
+  const needle=normalizeLookupText(search);
+  return index.filter(item=>(kind==='all'||(kind==='hh')===item.goods)&&(kind!=='hh'||!group||(group==='__none'?!item.group:item.group===group))&&(!needle||normalizeLookupText(item.name+' '+item.code).includes(needle)));
+}
+function DeliveryProductFilter({names,products,prodCats,value,onChange}){
+  const[search,setSearch]=useState(''),[kind,setKind]=useState('all'),[group,setGroup]=useState('');
+  const index=React.useMemo(()=>scfDeliveryProductFilterIndex(names,products,prodCats),[names,products,prodCats]);
+  const groups=[...new Set(index.filter(item=>item.goods).map(item=>item.group||'__none'))].sort((a,b)=>a==='__none'?1:b==='__none'?-1:a.localeCompare(b,'vi'));
+  const visible=scfDeliveryProductFilterVisible(index,{search,kind,group});
+  const count=k=>k==='all'?index.length:index.filter(item=>(k==='hh')===item.goods).length;
+  return h('div',{className:'delivery-product-filter'},
+    h('input',{type:'search',autoFocus:true,'aria-label':'Gõ tên sản phẩm cần lọc',placeholder:'Gõ tên hoặc mã sản phẩm…',value:search,onChange:e=>setSearch(e.target.value),onKeyDown:e=>{if(e.key==='Enter'&&visible.length===1){e.preventDefault();onChange(visible[0].name);}}}),
+    h('div',{className:'delivery-product-filter-kinds',role:'group','aria-label':'Loại sản phẩm'},[['all','Tất cả'],['tp','TP'],['hh','HH']].map(([key,label])=>h('button',{key,type:'button','data-scf-action':'view','aria-pressed':kind===key,className:kind===key?'on':'',title:key==='tp'?'Thành phẩm':key==='hh'?'Hàng hóa':'Tất cả sản phẩm',onClick:()=>{setKind(key);setGroup('');}},label+' ('+count(key)+')'))),
+    kind==='hh'&&groups.length>0&&h('select',{'aria-label':'Nhóm hàng hóa',value:group,onChange:e=>setGroup(e.target.value)},h('option',{value:''},'Tất cả nhóm HH'),groups.map(item=>h('option',{key:item,value:item},item==='__none'?'Chưa có nhóm':item))),
+    h('div',{className:'delivery-product-filter-list',role:'listbox','aria-label':'Sản phẩm'},
+      h('button',{type:'button',role:'option','data-scf-action':'view','aria-selected':!value,className:!value?'on':'',onClick:()=>onChange('')},'Không giới hạn'),
+      visible.map(item=>h('button',{key:item.name,type:'button',role:'option','data-scf-action':'view','aria-selected':value===item.name,className:value===item.name?'on':'',onClick:()=>onChange(item.name)},
+        h('span',null,item.name),h('small',{className:'delivery-product-filter-tag '+(item.goods?'hh':'tp')},item.goods?(item.group||'HH'):'TP'))),
+      !visible.length&&h('div',{className:'delivery-product-filter-empty'},'Không có sản phẩm phù hợp')));
+}
 function DeliveryColumnFilter({label,active,children,onClear}){
   const [anchor,setAnchor]=useState(null),button=React.useRef(null),panel=React.useRef(null);
   const close=()=>{setAnchor(null);button.current?.focus();};
@@ -4922,6 +4951,7 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
   };
   const renderColumnFilter=(key,label)=>{
     if(key==='invoice')return h(DeliveryColumnFilter,{key,label,onClear:()=>setInvoiceFilter(''),active:!!invoiceFilter},h('select',{'aria-label':'Lọc hóa đơn',value:invoiceFilter,onChange:e=>{setInvoiceFilter(e.target.value);setCurrentPage(1);}},h('option',{value:''},'Tất cả'),h('option',{value:'yes'},'Có HĐ'),h('option',{value:'no'},'Chưa có HĐ')));
+    if(key==='product')return h(DeliveryColumnFilter,{key,label,onClear:()=>clearColumnFilter(key),active:!!fProduct},h(DeliveryProductFilter,{names:productFilterNames,products,prodCats,value:fProduct,onChange:sfProduct}),h('button',{type:'button',onClick:()=>sfProduct('')},'Xóa lọc'));
     if(key==='audit')return h(DeliveryColumnFilter,{key,label,onClear:()=>clearColumnFilter(key),active:auditActive},h(DeliveryAuditFilterFields,{value:auditFilter,getActors:getAuditActors,onApply:applyAuditFilter,onClear:()=>setAuditFilter({}),count:list.length}));
     if(key==='trip')return h(DeliveryColumnFilter,{key,label,onClear:()=>clearColumnFilter(key),active:!!(fTripId||fTripDate||fTripShift||fTripDriver)},
       h('label',null,'Hiển thị',h('select',{'aria-label':'Sắp xếp đơn hàng',value:sortMode,onChange:e=>setSortMode(e.target.value)},h('option',{value:'trip'},'Theo chuyến'),h('option',{value:'area'},'Theo khu vực'))),
