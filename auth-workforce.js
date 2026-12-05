@@ -168,8 +168,8 @@ function ensureFaceAiModels(){
   })().catch(error=>{faceAiModelsPromise=null;throw error;});
   return faceAiModelsPromise;
 }
-// V919: kiosk dùng ảnh vào 320 (nhanh hơn so với 416; mặt phải chiếm ≥20% khung hình nên vẫn đủ rõ).
-const SCF_KIOSK_INPUT_SIZE=320;
+// V919: kiosk dùng ảnh vào 320. V958: quay lại 416 + camera 1280×720 để bắt mặt xa / thiếu sáng tốt hơn (chậm hơn chút).
+const SCF_KIOSK_INPUT_SIZE=416;
 let scfFaceAiWarm=null;
 // Chạy thử 1 lần ngay sau khi tải mô hình để lần quét đầu tiên không bị chậm.
 function scfWarmUpFaceAi(){
@@ -235,7 +235,37 @@ async function analyzeFaceWithAi(canvas){
   return {descriptor:[...face.descriptor],confidence:Math.round((face.detection.score||0)*100),box:{x:box.x,y:box.y,width:box.width,height:box.height},quality:scfFaceQualityMetrics(canvas,face)};
 }
 
-function CameraBox({onCapture,preview,setPreview,template,setTemplate,autoOpenSignal,simple=false}) {
+// V958: camera nét hơn (ưu tiên 1280×720) cho chấm công.
+const SCF_ATTENDANCE_CAMERA={facingMode:'user',width:{ideal:1280},height:{ideal:720}};
+// V958: chấm công tự nhận diện — cần 3 khung hình liên tiếp đều khớp mẫu (khoảng cách ≤ 0,5, chặt hơn mức 0,58 khi chụp tay),
+// rồi lấy trung bình 3 vector khuôn mặt để so khớp.
+const SCF_AUTO_FACE_DISTANCE=0.5,SCF_AUTO_FACE_FRAMES=3;
+function scfAverageDescriptor(list){
+  return Array.from({length:128},(_,index)=>list.reduce((sum,item)=>sum+Number(item[index]||0),0)/Math.max(1,list.length));
+}
+// V958: in tên nhân viên + giờ chấm lên ảnh chấm công (dải tối phía dưới ảnh).
+function scfAttendanceStampLines({name,empId,type,date,time,zone}){
+  const day=/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))?String(date).split('-').reverse().join('/'):String(date||'');
+  return [String(name||'').toUpperCase()+(empId?' · '+empId:''),(type==='out'?'RA CA':'VÀO CA')+' '+String(time||'').slice(0,5)+' · '+day+(zone?' · '+zone:'')];
+}
+async function scfStampAttendancePhoto(dataUrl,info={}){
+  try{
+    // Không vẽ được ảnh trong 1,5 giây thì lưu ảnh gốc, không để chấm công bị treo.
+    const img=await new Promise((resolve,reject)=>{const image=new Image();const timer=setTimeout(()=>reject(new Error('timeout')),1500);image.onload=()=>{clearTimeout(timer);resolve(image);};image.onerror=error=>{clearTimeout(timer);reject(error);};image.src=dataUrl;});
+    if(!img.width||!img.height)return dataUrl;
+    const scale=Math.min(1,720/Math.max(img.width||1,img.height||1));
+    const width=Math.max(1,Math.round(img.width*scale)),height=Math.max(1,Math.round(img.height*scale));
+    const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+    const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,width,height);
+    const [line1,line2]=scfAttendanceStampLines(info),size=Math.max(14,Math.round(width*0.045)),pad=Math.round(size*0.55),band=size*2+pad*3;
+    ctx.fillStyle='rgba(0,0,0,0.58)';ctx.fillRect(0,height-band,width,band);
+    ctx.fillStyle='#ffffff';ctx.textBaseline='top';
+    ctx.font='700 '+size+'px Arial, sans-serif';ctx.fillText(line1,pad,height-band+pad,width-pad*2);
+    ctx.fillStyle='#c9f2db';ctx.font='700 '+Math.round(size*0.88)+'px Arial, sans-serif';ctx.fillText(line2,pad,height-band+pad*2+size,width-pad*2);
+    return canvas.toDataURL('image/jpeg',0.85);
+  }catch{return dataUrl;}
+}
+function CameraBox({onCapture,preview,setPreview,template,setTemplate,autoOpenSignal,simple=false,personName=''}) {
   const videoRef=useRef(null);const streamRef=useRef(null);
   const[started,setStarted]=useState(false);const[msg,setMsg]=useState('');const[processing,setProcessing]=useState(false);
   const bindStream=()=>{
@@ -267,12 +297,12 @@ function CameraBox({onCapture,preview,setPreview,template,setTemplate,autoOpenSi
     }
     try{
       stop();
-      const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
+      const st=await navigator.mediaDevices.getUserMedia({video:SCF_ATTENDANCE_CAMERA,audio:false}).catch(()=>navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false}));
       streamRef.current=st;
       setPreview('');
       setStarted(true);
       setMsg('Camera đã sẵn sàng. Nhìn thẳng và giữ khuôn mặt đủ sáng.');
-      void ensureFaceAiModels().then(()=>setMsg('AI khuôn mặt đã sẵn sàng. Nhìn thẳng vào camera.')).catch(e=>setMsg(e.message||'Chưa tải được AI khuôn mặt.'));
+      void ensureFaceAiModels().then(()=>setMsg(simple?'Đưa mặt vào khung hình — máy tự nhận diện, không cần bấm chụp.':'AI khuôn mặt đã sẵn sàng. Nhìn thẳng vào camera.')).catch(e=>setMsg(e.message||'Chưa tải được AI khuôn mặt.'));
     }catch(e){
       const warn='Không mở được camera. Hãy cấp quyền camera cho trình duyệt rồi thử lại.';
       setMsg(warn);
@@ -280,21 +310,66 @@ function CameraBox({onCapture,preview,setPreview,template,setTemplate,autoOpenSi
     }
   };
   useEffect(()=>{if(autoOpenSignal)void start();},[autoOpenSignal]);
+  const[matchedName,setMatchedName]=useState('');
+  // V958: chế độ chấm công (simple) tự quét khuôn mặt, không cần bấm chụp.
+  useEffect(()=>{
+    if(!started||!simple||processing)return;
+    let cancelled=false,timer,frames=[],firstMismatch=0;
+    const saved=scfFaceDescriptorsOf(template);
+    const reset=text=>{frames=[];setMatchedName('');if(text)setMsg(text);};
+    const loop=async()=>{
+      let next=350;
+      try{
+        await ensureFaceAiModels();
+        const v=videoRef.current;
+        if(cancelled||!v||!v.videoWidth||document.visibilityState!=='visible')return;
+        const canvas=videoFrameCanvas(v,960);
+        const faces=await faceapi.detectAllFaces(canvas,new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.6})).withFaceLandmarks(true).withFaceDescriptors();
+        if(cancelled)return;
+        if(faces.length!==1){reset(faces.length>1?'Chỉ để một người trước camera.':'Đưa mặt vào khung hình, nhìn thẳng.');return;}
+        const face=faces[0],box=face.detection.box;
+        if(face.detection.score<0.75||box.width<canvas.width*.2||box.height<canvas.height*.2){reset('Đưa mặt gần camera hơn, nhìn thẳng, đủ sáng.');return;}
+        const descriptor=[...face.descriptor];
+        if(saved.length){
+          const distance=scfFaceMinDistance(descriptor,saved.length?template:null);
+          if(distance>SCF_AUTO_FACE_DISTANCE){
+            firstMismatch=firstMismatch||Date.now();
+            reset(Date.now()-firstMismatch>4000?'Chưa khớp mẫu mặt'+(personName?' của '+personName:'')+' (giống '+Math.max(0,Math.round(100-distance*60))+'%). Nhìn thẳng, đủ sáng, bỏ kính râm/khẩu trang; hoặc bấm Chụp tay.':'Đang nhận diện…');
+            return;
+          }
+          firstMismatch=0;
+        }
+        frames.push({descriptor,canvas,face});next=150;
+        if(saved.length)setMatchedName(personName||'Đã khớp');
+        if(frames.length<SCF_AUTO_FACE_FRAMES){setMsg((personName?'Đã thấy '+personName+'. ':'Đã thấy khuôn mặt. ')+'Giữ yên…');return;}
+        cancelled=true;
+        const best=frames[frames.length-1];
+        emitCapture(best.canvas,{descriptor:scfAverageDescriptor(frames.map(item=>item.descriptor)),confidence:Math.round((best.face.detection.score||0)*100),box:{x:best.face.detection.box.x,y:best.face.detection.box.y,width:best.face.detection.box.width,height:best.face.detection.box.height},quality:scfFaceQualityMetrics(best.canvas,best.face)},'auto');
+      }catch(e){if(!cancelled)setMsg('Camera đang xử lý. '+(e?.message||''));}
+      finally{if(!cancelled)timer=setTimeout(loop,next);}
+    };
+    timer=setTimeout(loop,400);
+    return()=>{cancelled=true;clearTimeout(timer);};
+  },[started,simple,processing,template,personName]);
+  const emitCapture=(canvas,ai,mode)=>{
+    const img=canvas.toDataURL('image/jpeg',.85);
+    const fp=legacyFaceHash(canvas);
+    setPreview(img);
+    onCapture&&onCapture({image:img,faceHash:fp,faceDescriptor:ai.descriptor,faceDetectionScore:ai.confidence,faceBox:ai.box,faceModel:'face-api-128-v1',faceQuality:ai.quality,captureMode:mode});
+    const qualityIssue=!simple?scfFaceQualityIssue(ai.quality,{maxYaw:0.6}):'';
+    setMsg(qualityIssue?'Đã chụp nhưng: '+qualityIssue:mode==='auto'?'Đã nhận diện'+(personName?' '+personName:'')+' • đang xác nhận GPS và lưu chấm công…':'Đã chụp đúng 1 khuôn mặt • AI tin cậy '+ai.confidence+'%.');
+    setMatchedName('');
+    stop();
+  };
   const snap=async()=>{
     const v=videoRef.current;
     if(processing)return;
     if(!v||!v.videoWidth||!v.videoHeight){setMsg('Camera chưa sẵn sàng.');return;}
     setProcessing(true);setMsg('AI đang dò và căn chỉnh khuôn mặt...');
     try{
-      const canvas=videoFrameCanvas(v);
+      const canvas=videoFrameCanvas(v,960);
       const ai=await analyzeFaceWithAi(canvas);
-      const img=canvas.toDataURL('image/jpeg',.82);
-      const fp=legacyFaceHash(canvas);
-      setPreview(img);
-      onCapture&&onCapture({image:img,faceHash:fp,faceDescriptor:ai.descriptor,faceDetectionScore:ai.confidence,faceBox:ai.box,faceModel:'face-api-128-v1',faceQuality:ai.quality});
-      const qualityIssue=!simple?scfFaceQualityIssue(ai.quality,{maxYaw:0.6}):'';
-      setMsg(qualityIssue?'Đã chụp nhưng: '+qualityIssue:'Đã chụp đúng 1 khuôn mặt • AI tin cậy '+ai.confidence+'%.');
-      stop();
+      emitCapture(canvas,ai,'manual');
     }catch(e){
       const warn=e.message||'AI chưa xử lý được khuôn mặt. Hãy thử chụp lại.';
       setMsg(warn);window.showToast(warn,'warn',5000);
@@ -303,13 +378,14 @@ function CameraBox({onCapture,preview,setPreview,template,setTemplate,autoOpenSi
   const resetTemplate=()=>{setTemplate&&setTemplate(null);setPreview('');setMsg('Đã xóa mẫu mặt cũ. Hãy chụp lại khuôn mặt mới.');window.showToast('Đã xóa mẫu mặt cũ.','success');};
   return h('div',null,
     h('div',{className:'att-camera'},
+      started&&simple&&h('div',{className:'att-camera-live'+(matchedName?' matched':'')},matchedName?h('span',null,h('i',{className:'ti ti-user-check'}),' '+matchedName):h('span',null,h('i',{className:'ti ti-scan'}),' Tự nhận diện')),
       started?h('video',{ref:videoRef,autoPlay:true,playsInline:true,muted:true})
       :preview?h('img',{src:preview})
       :h('div',{style:{textAlign:'center',padding:20}},h('i',{className:'ti ti-camera',style:{fontSize:42,display:'block',marginBottom:8}}),'Camera chấm công')
     ),
     msg&&h('div',{style:{fontSize:12,color:'#A32D2D',marginTop:8}},msg),
     h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',marginTop:10}},
-      h('button',{className:'bp',onClick:started?snap:start,disabled:processing},h('i',{className:'ti '+(processing?'ti-loader-2 spin':started?'ti-camera-check':'ti-camera'),style:{fontSize:15}}),processing?'Đang kiểm tra...':started?(simple?'Xác nhận ảnh':'Chụp khuôn mặt'):(simple?'Chụp ảnh':'Mở camera')),
+      h('button',{className:'bp',onClick:started?snap:start,disabled:processing},h('i',{className:'ti '+(processing?'ti-loader-2 spin':started?'ti-camera-check':'ti-camera'),style:{fontSize:15}}),processing?'Đang kiểm tra...':started?(simple?'Chụp tay':'Chụp khuôn mặt'):(simple?'Mở camera chấm công':'Mở camera')),
       started&&h('button',{onClick:stop,disabled:processing},h('i',{className:'ti ti-player-stop',style:{fontSize:14}}),'Tắt'),
       template&&!simple&&h('button',{onClick:resetTemplate,disabled:processing},h('i',{className:'ti ti-refresh',style:{fontSize:14}}),'Đăng ký lại')
     )
@@ -514,7 +590,7 @@ function AttendanceKiosk({employees,attendance,setAttendance,currentUser,attenda
       if(!navigator.mediaDevices?.getUserMedia)throw new Error('Thiết bị hoặc trang này chưa cho phép camera HTTPS.');
       await ensureFaceAiModels();
       await scfWarmUpFaceAi();
-      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+      const stream=await navigator.mediaDevices.getUserMedia({video:SCF_ATTENDANCE_CAMERA,audio:false}).catch(()=>navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false}));
       streamRef.current=stream;setActive(true);setMessage('Đưa một khuôn mặt vào khung hình, nhắm mắt khoảng 1 giây rồi mở.');
     }catch(error){setMessage(error.message||'Không mở được camera. Kiểm tra quyền camera rồi thử lại.');stop();}
     finally{setBusy(false);}
@@ -570,7 +646,7 @@ function AttendanceKiosk({employees,attendance,setAttendance,currentUser,attenda
         const shift=decision.type==='out'&&decision.previous?(workShifts.find(item=>item.id===decision.previous.workShiftId)||currentShift):currentShift;
         const timeStatus=scfShiftPunchStatus(decision.type,time,shift);
         setMessage('Đang lưu ảnh chấm công của '+matched.employee.name+'…');
-        const stored=await scfStoreAttendancePhoto(videoFrameCanvas(video,640).toDataURL('image/jpeg',.8));
+        const stored=await scfStoreAttendancePhoto(await scfStampAttendancePhoto(videoFrameCanvas(video,720).toDataURL('image/jpeg',.85),{name:matched.employee.name,empId:matched.employee.id,type:decision.type,date,time,zone:zone.name}));
         const record={id:'CC'+uid(),empId:matched.employee.id,empName:matched.employee.name,dept:matched.employee.dept||'',date,time,type:decision.type,workShiftId:shift?.id||'',workShiftName:shift?.name||'',workShiftStart:shift?.start||'',workShiftEnd:shift?.end||'',timeStatus,faceScore:Math.round(100-matched.distance*60),faceOk:true,lat:pos.lat,lon:pos.lon,accuracy:pos.acc,distance:gps.distance,gpsOk:true,attendanceZoneId:zone.id,attendanceZoneName:zone.name,photo:stored.photo,photoPath:stored.photoPath,status:'valid',note:'Kiosk tự nhận diện · nhắm/mở mắt'+(decision.type==='in'&&planned.off?' · làm ngày nghỉ theo lịch':''),createdBy:currentUser.name,createdAt:fmtDT(),source:'kiosk'};
         state.lastSavedId=matched.employee.id;state.lastSavedAt=now;
         attendanceRef.current=[record,...attendanceRef.current];
@@ -1089,7 +1165,9 @@ function AttendanceTab({section='punch',attendance,setAttendance,attendanceReque
         return;
       }
       const tStatus=timeStatus(nextType,now,activeWorkShift);
-      const storedPhoto=await scfStoreAttendancePhoto(cap.image);
+      // V958: in tên + giờ chấm lên ảnh trước khi lưu.
+      const stampedImage=await scfStampAttendancePhoto(cap.image,{name:emp.name,empId:emp.id,type:nextType,date:isoDate(),time:now,zone:workingZone.name});
+      const storedPhoto=await scfStoreAttendancePhoto(stampedImage);
       const rec={
         id:'CC'+uid(),
         empId:emp.id,
@@ -1411,7 +1489,12 @@ function AttendanceTab({section='punch',attendance,setAttendance,attendanceReque
             ),
             h('button',{className:'bp',onClick:saveTemplate,disabled:!cap,style:{marginTop:10}},h('i',{className:'ti ti-id'}),tpl?' Thay mẫu chính':' Lưu khuôn mặt mẫu'),
             tpl&&canAdminFaceServer&&h('div',{className:'attendance-face-samples'},
-              h('div',null,h('b',null,'Mẫu khuôn mặt: 1 chính + '+((tpl.samples||[]).length)+' phụ'),' (tối đa 4 phụ). Kiosk so với mẫu gần nhất.'),
+              h('div',null,h('b',null,'Mẫu khuôn mặt: 1 chính + '+((tpl.samples||[]).length)+' phụ'),' (tối đa 4 phụ). Máy so với mẫu gần nhất.'),
+              // V958: hướng dẫn chụp đủ 2–3 mẫu phụ để nhận diện chính xác hơn.
+              h('div',{className:'attendance-face-sample-guide'+((tpl.samples||[]).length>=2?' done':'')},
+                h('b',null,(tpl.samples||[]).length>=2?'Đã đủ mẫu phụ khuyến nghị.':'Nên chụp thêm ít nhất 2 mẫu phụ ('+((tpl.samples||[]).length)+'/2):'),
+                h('ol',null,h('li',null,'Hơi nghiêng mặt sang trái'),h('li',null,'Hơi nghiêng mặt sang phải'),h('li',null,'Có kính (nếu hay đeo) hoặc ở chỗ ánh sáng khác (ca đêm / xưởng)')),
+                h('small',null,'Mỗi lần: bấm Chụp khuôn mặt → Thêm ảnh vừa chụp làm mẫu phụ.')),
               h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}},
                 h('button',{className:'bs attendance-face-add-sample',onClick:addFaceSample,disabled:!cap||faceSampleBusy||(tpl.samples||[]).length>=4},h('i',{className:'ti ti-user-plus'}),faceSampleBusy?' Đang lưu…':' Thêm ảnh vừa chụp làm mẫu phụ'),
                 (tpl.samples||[]).length>0&&h('button',{className:'bdel attendance-face-clear-samples',onClick:clearFaceSamples,disabled:faceSampleBusy},'Xóa mẫu phụ')
@@ -1487,7 +1570,7 @@ function AttendanceTab({section='punch',attendance,setAttendance,attendanceReque
               h('td',null,h('span',{className:'badge',style:{background:face?'#EAF3DE':'#FAEEDA',color:face?'#3B6D11':'#854F0B'}},face?(image?'Đã đăng ký':'Có mẫu, thiếu ảnh'):'Chưa đăng ký'),
                 twins.length>0&&h('div',{className:'attendance-face-warning'},h('i',{className:'ti ti-alert-triangle'}),' Trùng khuôn mặt với: '+twins.map(item=>(item.employee.name||item.employee.id)+' ('+item.employee.id+')').join(', ')+'. Kiosk không phân biệt được; hãy xóa mẫu sai.'),
                 legacy&&h('div',{className:'attendance-face-warning'},h('i',{className:'ti ti-alert-triangle'}),' Mẫu cũ chưa có dữ liệu AI, kiosk không nhận được. Hãy đăng ký lại.')),
-              h('td',null,h('div',{style:{fontSize:12}},face?.updatedAt||'—'),sampleCount>0&&h('div',{style:{fontSize:11,color:'#3B6D11',marginTop:3}},'+'+sampleCount+' mẫu phụ'),face?.selfRegistered&&h('div',{style:{fontSize:11,color:'var(--tx2)',marginTop:3}},'Nhân viên tự đăng ký')),
+              h('td',null,h('div',{style:{fontSize:12}},face?.updatedAt||'—'),sampleCount>0&&h('div',{style:{fontSize:11,color:'#3B6D11',marginTop:3}},'+'+sampleCount+' mẫu phụ'),face&&!legacy&&sampleCount<2&&h('div',{className:'attendance-face-need-samples'},'Nên thêm mẫu phụ ('+sampleCount+'/2)'),face?.selfRegistered&&h('div',{style:{fontSize:11,color:'var(--tx2)',marginTop:3}},'Nhân viên tự đăng ký')),
               canDeleteFace&&h('td',null,face?h('button',{type:'button',className:'bdel attendance-face-delete','data-scf-action':'delete',disabled:!!faceDeleting,onClick:()=>deleteFace(employee),title:'Xóa ảnh khuôn mặt đăng ký của '+employee.name,'aria-label':'Xóa ảnh khuôn mặt đăng ký của '+employee.name},h('i',{className:'ti ti-trash'}),faceDeleting===String(employee.id)?' Đang xóa…':' Xóa'):'—')
             );
           }))
@@ -1507,7 +1590,7 @@ function AttendanceTab({section='punch',attendance,setAttendance,attendanceReque
     return h('div',{className:'attendance-employee-simple'},
       h('div',{className:'attendance-employee-camera'},
         !tpl&&h('div',{style:{marginBottom:10,padding:'9px 11px',border:'1px solid #F0CF7A',borderRadius:8,background:'#FFF8E1',color:'#6D4B00',fontSize:12,lineHeight:1.45}},h('b',null,'Đăng ký lần đầu: '),'Ảnh đầu tiên sẽ được lưu làm khuôn mặt mẫu sau khi GPS xác nhận bạn đang ở đúng vùng chấm công. Từ lần sau hệ thống chỉ chấp nhận khuôn mặt này.'),
-        h(CameraBox,{preview,setPreview,template:tpl,onCapture:handleFaceCapture,autoOpenSignal:cameraAutoOpenSignal,simple:true})
+        h(CameraBox,{preview,setPreview,template:tpl,onCapture:handleFaceCapture,autoOpenSignal:cameraAutoOpenSignal,simple:true,personName:emp?.name||''})
       ),
       h('div',{style:{fontSize:12,color:'var(--tx2)',padding:'8px 2px'}},'Vùng áp dụng: '+activeAttendanceZone.name+' · '+employeeDepartmentLabel(emp)),
       punchBusy&&h('div',{className:'attendance-employee-working'},h('i',{className:'ti ti-loader-2 spin'}),' Đang xác nhận khuôn mặt và GPS...'),
@@ -1536,7 +1619,7 @@ function AttendanceTab({section='punch',attendance,setAttendance,attendanceReque
         punchEmployees.map(e=>h('option',{key:e.id,value:e.id},e.id+' - '+e.name))
       )),
       empId
-        ?h(CameraBox,{preview,setPreview,template:tpl,onCapture:handleFaceCapture,autoOpenSignal:cameraAutoOpenSignal,simple:true})
+        ?h(CameraBox,{preview,setPreview,template:tpl,onCapture:handleFaceCapture,autoOpenSignal:cameraAutoOpenSignal,simple:true,personName:emp?.name||''})
         :h('div',{className:'attendance-manager-placeholder'},'Chọn nhân viên để chấm công.')
     ),
     empId&&h('div',{style:{fontSize:12,color:'var(--tx2)',padding:'8px 2px'}},'Vùng áp dụng: '+activeAttendanceZone.name+' · '+employeeDepartmentLabel(emp)),
@@ -1563,7 +1646,7 @@ function AttendanceTab({section='punch',attendance,setAttendance,attendanceReque
             managerEmployees.map(e=>h('option',{key:e.id,value:e.id},e.id+' - '+e.name))
           )),
           empId
-            ?h(CameraBox,{preview,setPreview,template:tpl,onCapture:handleFaceCapture,autoOpenSignal:cameraAutoOpenSignal,simple:true})
+            ?h(CameraBox,{preview,setPreview,template:tpl,onCapture:handleFaceCapture,autoOpenSignal:cameraAutoOpenSignal,simple:true,personName:emp?.name||''})
             :h('div',{className:'attendance-manager-placeholder'},'Chọn nhân viên để chấm công.')
         ),
         h('div',null,

@@ -1,9 +1,11 @@
 /* ─── DELIVERY ORDERS ─── */
 function scfDeliveryRemoveProductLine({live,base,lineIndex,user,trip}){
   if(!canDel(user?.role,'delivery',user?.permLevels))throw Error('Tài khoản không có quyền xóa dòng sản phẩm.');
-  const issue=scfDeliveryDeleteIssue(user,live,trip);if(issue)throw Error(issue);
+  if(!live)throw Error('Đơn không còn tồn tại.');
   if(!base||String(base.id)!==String(live.id))throw Error('Đơn đã thay đổi. Hãy mở lại đơn.');
   const old=base.lines?.[lineIndex];if(!old)throw Error('Dòng sản phẩm không còn tồn tại.');
+  // V959: xét theo đúng dòng cần xóa (đơn kho vận gộp nhiều điểm); Admin xóa được cả khi lái xe đã nhận.
+  const issue=scfDeliveryDeleteIssue(user,live,trip,undefined,undefined,undefined,{line:(live.lines||[]).find(line=>old.id&&String(line.id)===String(old.id))||old});if(issue)throw Error(issue);
   const matches=(live.lines||[]).map((line,index)=>({line,index})).filter(item=>old.id?String(item.line.id)===String(old.id):item.index===lineIndex&&!item.line.id);
   if(matches.length!==1||JSON.stringify(matches[0].line)!==JSON.stringify(old))throw Error('Dòng sản phẩm đã thay đổi. Hãy kiểm tra lại trước khi xóa.');
   const lines=live.lines.filter((_,index)=>index!==matches[0].index);
@@ -3674,7 +3676,8 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
       const latest=check(),live=latest.orders.find(order=>String(order.id)===String(base.id)),linked=live?.tripId?latest.trips.find(trip=>String(trip.id)===String(live.tripId)):latest.trips.find(trip=>(trip.orderIds||[]).some(id=>String(id)===String(live?.id)));
       const preview=scfDeliveryRemoveProductLine({live,base,lineIndex,user:latest.user,trip:linked});
       const last=!preview.order,name=preview.removed.productName||'sản phẩm';
-      if(!await window.scfConfirm(last?'Đây là dòng sản phẩm cuối cùng ('+name+'). Xóa dòng này sẽ xóa cả đơn '+base.id+'. Bạn có đồng ý?':'Xóa dòng '+name+' khỏi đơn '+base.id+'? Các dòng sản phẩm khác được giữ lại.',last?'Xóa dòng cuối và cả đơn':'Xóa dòng sản phẩm',true))return;
+      const dispatchedWarn=linked?.driverDispatchedAt||live?.status==='delivering'?'\n\nChuyến đã giao cho '+(linked?.driverName||'lái xe')+(linked?.startTime?' (đã nhận lúc '+linked.startTime+')':'')+'. Lái xe sẽ nhận thông báo thay đổi.':'';
+      if(!await window.scfConfirm((last?'Đây là dòng sản phẩm cuối cùng ('+name+'). Xóa dòng này sẽ xóa cả đơn '+base.id+'. Bạn có đồng ý?':'Xóa dòng '+name+' khỏi đơn '+base.id+'? Các dòng sản phẩm khác được giữ lại.')+dispatchedWarn,last?'Xóa dòng cuối và cả đơn':'Xóa dòng sản phẩm',true))return;
       check();let failure=null,updated=null;
       ReactDOM.flushSync(()=>applyOrdersAndTripSync(previous=>{
         try{const latest=check(),matches=previous.filter(order=>String(order.id)===String(base.id));if(matches.length!==1)throw Error('Đơn không còn tồn tại hoặc bị trùng mã.');const live=matches[0],trip=live.tripId?latest.trips.find(t=>String(t.id)===String(live.tripId)):latest.trips.find(t=>(t.orderIds||[]).some(id=>String(id)===String(live.id)));
@@ -4094,7 +4097,8 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
         }
         const recalled=deliveryTripRecallChange(tripById.get(id)||trip,currentUser);
         setTrips(previous=>previous.map(item=>String(item.id)===id?{...item,...recalled}:item));
-        if(started)setOrders(previous=>previous.map(order=>order.status==='delivering'&&String(deliveryTripForOrder(order)?.id||'')===id?{...order,status:'assigned'}:order));
+        // V959: luôn trả đơn "Đang giao" của chuyến về Đã xếp (trước chỉ khi lái xe đã bắt đầu giao → đơn kho vận bị kẹt).
+        setOrders(previous=>previous.map(order=>order.status==='delivering'&&String(deliveryTripForOrder(order)?.id||'')===id?{...order,status:'assigned'}:order));
         if(trip.driverId)notify?.({recipientId:trip.driverId,title:'Đã hủy giao chuyến',message:(trip.shiftName||trip.id)+' - '+trip.deliveryDate,icon:'ti-truck-off',sourceType:'trip',sourceId:trip.id,targetPage:'trips'});
         window.showToast('Đã hủy giao. Giữ nguyên lái xe và đơn trong chuyến; thay đổi đang được đồng bộ.','success');return;
       }
@@ -4638,7 +4642,9 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
     const selectedKeys=new Set(keys);
     if(orders.some((order,index)=>selectedKeys.has(allOrderRowKeys[index])&&!scfCanDeleteDeliveryOrder(currentUser,order,orderTrip(order)))){window.showToast('Có đơn đã giao hoặc ngoài giới hạn ngày được xóa.','warn');return;}
     if(!keys.length){window.showToast('Chưa chọn đơn hàng cần xóa.','warning');return;}
-    const message='Bạn sắp xóa vĩnh viễn '+keys.length+' đơn hàng đã chọn.\nCác đơn này cũng sẽ được gỡ khỏi chuyến liên quan.\n\nThao tác không thể hoàn tác. Tiếp tục xóa?';
+    // V959: Admin xóa được đơn trong chuyến đã giao lái xe → nhắc rõ số đơn đó.
+    const dispatchedCount=orders.filter((order,index)=>selectedKeys.has(allOrderRowKeys[index])&&(orderTrip(order)?.driverDispatchedAt||order.status==='delivering')).length;
+    const message='Bạn sắp xóa vĩnh viễn '+keys.length+' đơn hàng đã chọn.\nCác đơn này cũng sẽ được gỡ khỏi chuyến liên quan.'+(dispatchedCount?'\n\nCó '+dispatchedCount+' đơn thuộc chuyến đã giao lái xe — hãy báo lái xe.':'')+'\n\nThao tác không thể hoàn tác. Tiếp tục xóa?';
     if(!window.confirm(message))return;
     const keySet=new Set(keys);
     applyOrdersAndTripSync(prev=>{
@@ -5296,7 +5302,7 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
                 pi===0&&h('button',{className:'bi',onClick:()=>setHistoryView(o),title:'Lịch sử đơn hàng'},h('i',{className:'ti ti-history',style:{fontSize:15}})),
                 pi===0&&h('button',{className:'bi',disabled:!canEditMobileOrder||window.__SCF_ACCESS_CONTEXT?.readOnly||assignmentClosed||['done','cancelled'].includes(ctx.status),onClick:()=>addProductsToOrder(o),title:'Thêm sản phẩm vào đơn này'},h('i',{className:'ti ti-plus',style:{fontSize:15}})),
                 pi===0&&h('button',{className:'bi',onClick:()=>copyOrder(o),title:'Nhân bản thành đơn mới'},h('i',{className:'ti ti-copy',style:{fontSize:15}})),
-                canDel(currentUser.role,'delivery',currentUser.permLevels)&&h('button',{type:'button',className:'bi','data-scf-action':'delete',title:window.__SCF_ACCESS_CONTEXT?.readOnly?'Trang đang ở chế độ chỉ xem':scfDeliveryDeleteIssue(currentUser,ctx,currentTrip)||'Xóa dòng sản phẩm '+row.productName,'aria-label':'Xóa dòng sản phẩm '+o.id+' '+row.key,disabled:row.empty||!scfCanDeleteDeliveryOrder(currentUser,ctx,currentTrip)||!!window.__SCF_ACCESS_CONTEXT?.readOnly,style:{marginLeft:pi===0?0:'auto'},onClick:()=>deleteProductLine(orders.find(order=>String(order.id)===String(o.id))||o,row.line?.id?(orders.find(order=>String(order.id)===String(o.id))?.lines||o.lines||[]).findIndex(line=>String(line.id)===String(row.line.id)):pi)},h('i',{className:'ti ti-trash',style:{fontSize:15,color:'#b42318'}}))
+                canDel(currentUser.role,'delivery',currentUser.permLevels)&&h('button',{type:'button',className:'bi','data-scf-action':'delete',title:window.__SCF_ACCESS_CONTEXT?.readOnly?'Trang đang ở chế độ chỉ xem':scfDeliveryDeleteIssue(currentUser,ctx,currentTrip,undefined,undefined,undefined,{line:row.line})||'Xóa dòng sản phẩm '+row.productName,'aria-label':'Xóa dòng sản phẩm '+o.id+' '+row.key,disabled:row.empty||!scfCanDeleteDeliveryOrder(currentUser,ctx,currentTrip,{line:row.line})||!!window.__SCF_ACCESS_CONTEXT?.readOnly,style:{marginLeft:pi===0?0:'auto'},onClick:()=>deleteProductLine(orders.find(order=>String(order.id)===String(o.id))||o,row.line?.id?(orders.find(order=>String(order.id)===String(o.id))?.lines||o.lines||[]).findIndex(line=>String(line.id)===String(row.line.id)):pi)},h('i',{className:'ti ti-trash',style:{fontSize:15,color:'#b42318'}}))
               ))
             };return visibleColumns.map(([key])=>cells[key]);})()
           );

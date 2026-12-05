@@ -420,12 +420,27 @@ function scfDeliveryDeleteDeparture(trip,shifts=[]){
  if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d)return NaN;
  return Date.UTC(y,m-1,d,+time[1]-7,+time[2],+(time[3]||0));
 }
-function scfDeliveryDeleteIssue(user,order,trip,today,now=Date.now(),shifts=typeof window!=='undefined'?window.__SCF_SHIFTS||[]:[]){
+// V959: Admin xóa được đơn / dòng cả khi chuyến đã giao lái xe, lái xe đã nhận, đã qua mốc giao — miễn đơn/dòng chưa ghi nhận giao.
+// Người khác (kể cả kế toán) giữ quy tắc cũ. Xóa 1 dòng thì chỉ xét dòng đó đã giao chưa (đơn kho vận gộp nhiều điểm).
+// Đơn còn "Đang giao" nhưng chuyến đã hủy giao (chưa giao lái xe) thì coi như Đã xếp.
+function scfDeliveryDeleteIsAdmin(user){return ['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase());}
+function scfDeliveryDeleteIssue(user,order,trip,today,now=Date.now(),shifts=typeof window!=='undefined'?window.__SCF_SHIFTS||[]:[],options={}){
   if(!order)return 'Đơn không còn tồn tại.';
-  if(!['','pending','assigned','scheduled','planning'].includes(String(order.status||''))||trip&&(trip.driverDispatchedAt||!['','planning','planned','assigned','scheduled'].includes(String(trip.status||''))))return 'Chỉ được xóa đơn chưa giao lái xe.';
+  const line=options&&options.line||null,status=String(order.status||''),admin=scfDeliveryDeleteIsAdmin(user);
+  const tripOpen=!trip||!trip.driverDispatchedAt&&['','planning','planned','assigned','scheduled'].includes(String(trip.status||''));
+  const deliveredLine=l=>!!(l&&(l.deliveredAt||l.deliveredBy));
   if(order.tripId&&!trip)return 'Chưa xác định được trạng thái chuyến. Hãy tải lại dữ liệu.';
-  if(order.driverDeliveredAt||(order.lines||[]).some(l=>l.deliveredAt||l.deliveredBy))return 'Đơn đã ghi nhận giao hàng, không được xóa.';
-  if(trip){const departure=scfDeliveryDeleteDeparture(trip,shifts);if(!Number.isFinite(departure))return 'Chưa xác định được mốc giao của chuyến. Kiểm tra ngày, giờ chuyến trước khi xóa.';if(Number(now)>=departure)return 'Đã đến mốc giao của chuyến, không được xóa đơn.';}
+  if(admin){
+    if(status==='cancelled')return 'Đơn đã hủy.';
+    if(status==='done')return 'Đơn đã giao xong, không được xóa.';
+    if(trip&&['completed','completion_pending'].includes(String(trip.status||'')))return 'Chuyến đã hoàn thành, không được xóa đơn.';
+    if(line?deliveredLine(line):order.driverDeliveredAt||(order.lines||[]).some(deliveredLine))return line?'Dòng này đã ghi nhận giao hàng, không được xóa.':'Đơn đã ghi nhận giao hàng, không được xóa.';
+  }else{
+    const staleDelivering=status==='delivering'&&!!trip&&tripOpen;
+    if(!(['','pending','assigned','scheduled','planning'].includes(status)||staleDelivering)||!tripOpen)return 'Chỉ được xóa đơn chưa giao lái xe.';
+    if(order.driverDeliveredAt||(line?[line]:(order.lines||[])).some(deliveredLine))return 'Đơn đã ghi nhận giao hàng, không được xóa.';
+  }
+  if(trip&&!admin){const departure=scfDeliveryDeleteDeparture(trip,shifts);if(!Number.isFinite(departure))return 'Chưa xác định được mốc giao của chuyến. Kiểm tra ngày, giờ chuyến trước khi xóa.';if(Number(now)>=departure)return 'Đã đến mốc giao của chuyến, không được xóa đơn.';}
   const raw=String(order.deliveryDate||''),vn=raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/),iso=raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if(!vn&&!iso)return 'Ngày giao không hợp lệ.';
   const y=Number(vn?vn[3]:iso[1]),m=Number(vn?vn[2]:iso[2]),d=Number(vn?vn[1]:iso[3]),stamp=Date.UTC(y,m-1,d),date=new Date(stamp);
@@ -436,4 +451,4 @@ function scfDeliveryDeleteIssue(user,order,trip,today,now=Date.now(),shifts=type
   return days&&age>days?'Đơn đã ngoài giới hạn '+days+' ngày sau ngày giao được xóa.':'';
 }
 
-function scfCanDeleteDeliveryOrder(user,order,trip){return canDel(user?.role,'delivery',user?.permLevels)&&!scfDeliveryDeleteIssue(user,order,trip);}
+function scfCanDeleteDeliveryOrder(user,order,trip,options){return canDel(user?.role,'delivery',user?.permLevels)&&!scfDeliveryDeleteIssue(user,order,trip,undefined,undefined,undefined,options);}

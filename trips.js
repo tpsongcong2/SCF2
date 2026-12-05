@@ -2429,7 +2429,8 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
       startTime:'',
       status:'assigned'
     }:t));
-    setOrders(prev=>prev.map(o=>(trip.orderIds||[]).includes(o.id)&&!['done','cancelled','failed'].includes(o.status)?{...o,status:'assigned'}:o));
+    // V959: gồm cả đơn gắn chuyến qua tripId (đơn kho vận gộp) — trước chỉ xét trip.orderIds nên có đơn kẹt "Đang giao".
+    setOrders(prev=>prev.map(o=>((trip.orderIds||[]).includes(o.id)||String(o.tripId||'')===String(trip.id))&&!['done','cancelled','failed'].includes(o.status)?{...o,status:'assigned'}:o));
     window.showToast('Đã hủy giao lái xe. Chuyến vẫn được giữ ở danh sách đã xếp.','success');
   };
   const lineQty=l=>numFmt(l.qtyProd??l.qty??l.quantity??l.qtyInvoice??0);
