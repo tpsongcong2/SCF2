@@ -1522,7 +1522,7 @@ async function scfSummaryPng(key,create){
   }
   return blob;
 }
-function TripSummaryImage({trips,orders,products,customers,prodCats=scfSummaryEmptyCategories,title,filename,showDriverName=true,accessKey='',leadingAction,onExit,preparedPreview=null,updating=false,bare=false,keepPrevious=false,drawTitle=true}){
+function TripSummaryImage({trips,orders,products,customers,prodCats=scfSummaryEmptyCategories,title,filename,showDriverName=true,accessKey='',leadingAction,onExit,preparedPreview=null,updating=false,bare=false,keepPrevious=false,drawTitle=true,children}){
   // V886: bare=true (màn Đơn tổng) bỏ Thoát / Tải ảnh / In cho mọi tài khoản.
   // keepPrevious=true giữ ảnh đang xem tới khi ảnh mới tạo xong, không nháy trắng / treo màn hình.
   const[image,setImage]=useState(''),[error,setError]=useState('');
@@ -1565,7 +1565,8 @@ function TripSummaryImage({trips,orders,products,customers,prodCats=scfSummaryEm
       h('button',{type:'button',disabled:!ready,onClick:print},h('i',{className:'ti ti-printer'}),' In đơn tổng')
     ),
     error?h('p',{role:'alert',className:'trip-summary-quick-error'},error):!ready&&h('p',{role:'status'},h('i',{className:'ti ti-loader-2 spin'}),updating?' Máy chủ đang tạo ảnh…':' Đang tạo ảnh đơn tổng…'),
-    ready&&h('div',{className:'trip-summary-quick-image'},h('img',{src:image,alt:title}))
+    // V962: nhãn "Cập nhật …" (children) nằm góc phải dòng chuyến đầu tiên của ảnh.
+    ready&&h('div',{className:'trip-summary-quick-image'+(children&&[].concat(children).some(Boolean)?' has-badge':'')},h('img',{src:image,alt:title}),children&&[].concat(children).some(Boolean)?h('div',{className:'trip-summary-image-badge'},children):null)
   );
 }
 function TripDayImageModal({trips,orders,products,customers,prodCats=[],date,onClose}){
@@ -1775,20 +1776,21 @@ function TripQuickSummaryModal({currentUser,employees=[],loadData=scfLoadQuickTr
         h('button',{type:'button','data-scf-action':'view','aria-label':'Lùi 1 ngày',onClick:()=>go(scfQuickSummaryShiftDate(date,-1))},'«'),
         h('button',{type:'button',className:'trip-summary-date-value','data-scf-action':'view','aria-label':'Chọn ngày theo lịch','aria-expanded':calendarOpen,onClick:()=>setCalendarOpen(open=>!open)},h('span',null,scfQuickSummaryDateLabel(date))),
         h('button',{type:'button','data-scf-action':'view','aria-label':'Tiến 1 ngày',onClick:()=>go(scfQuickSummaryShiftDate(date,1))},'»')),
+      // V962: ô Tên lái xe (Admin/kế toán, máy tính) lên thanh trên, cạnh công tắc.
+      scfQuickSummaryFullAccess(currentUser)&&h('label',{className:'trip-summary-driver-toggle'},h('input',{type:'checkbox',checked:showDriverName,onChange:e=>go(date,group,e.target.checked)}),'Tên lái xe'),
       h('button',{type:'button',className:'trip-summary-group-toggle '+(group==='dt'?'dt':'samsung'),'data-scf-action':'view','aria-label':'Đổi nhóm Samsung / Điềm Thụy','aria-pressed':group==='dt',onClick:()=>go(date,group==='dt'?'samsung':'dt')},
         group==='dt'?[h('span',{key:'t'},'Điềm Thụy'),h('span',{key:'k',className:'knob'})]:[h('span',{key:'k',className:'knob'}),h('span',{key:'t'},'Samsung')])),
     // V889: bấm ra ngoài vùng lịch thì lịch tự thu lại.
     calendarOpen&&h('div',{className:'trip-summary-calendar-backdrop','aria-hidden':true,onClick:()=>setCalendarOpen(false)}),
     calendarOpen&&h(ScfQuickSummaryCalendar,{key:date,value:date,onPick:day=>go(day)}),
-    h('div',{className:'trip-summary-title-row'},
-      h('b',{className:'trip-summary-title'},'ĐƠN '+(group==='dt'?'ĐIỀM THỤY':'SAMSUNG')),
-      future&&h('span',{className:'trip-summary-future'},'Đặt trước'),
-      h('span',{className:'summary-cache-updated',role:'status'},busy?h('span',null,h('i',{className:'ti ti-loader-2 spin','aria-hidden':true}),' Đang tải…'):status||'',!busy&&shown?.updating?h('em',{className:'trip-summary-renewing'},' · đang tạo mới…'):null),
-      scfQuickSummaryFullAccess(currentUser)&&h('label',{className:'trip-summary-driver-toggle'},h('input',{type:'checkbox',checked:showDriverName,onChange:e=>go(date,group,e.target.checked)}),'Tên lái xe')),
+    // V962: bỏ dòng tiêu đề "ĐƠN SAMSUNG / ĐIỀM THỤY" (đã có công tắc); trạng thái cập nhật nằm trên ảnh.
+    busy&&h('p',{className:'trip-summary-loading',role:'status'},h('i',{className:'ti ti-loader-2 spin','aria-hidden':true}),' Đang tải…'),
     // V913: bỏ dòng "Chỉ hiện đơn thuộc các chuyến đã giao cho bạn." ở đơn tổng của lái xe.
     error&&h('p',{role:'alert',className:'trip-summary-quick-error'},error),
     shown&&h('div',{className:'trip-summary-quick-result'},
-      h(TripSummaryImage,{key:shown.accessKey+'-'+shown.date+'-'+shown.group,...shown.data,preparedPreview:shown.preparedPreview,updating:shown.updating,trips:shown.trips,title:shown.title,accessKey:shown.accessKey,showDriverName:shown.showDriverName,drawTitle:false,filename:'Don-tong-'+shown.group+'-'+shown.date+'.png',bare:true,keepPrevious:!!shown.preparedPreview})
+      h(TripSummaryImage,{key:shown.accessKey+'-'+shown.date+'-'+shown.group,...shown.data,preparedPreview:shown.preparedPreview,updating:shown.updating,trips:shown.trips,title:shown.title,accessKey:shown.accessKey,showDriverName:shown.showDriverName,drawTitle:false,filename:'Don-tong-'+shown.group+'-'+shown.date+'.png',bare:true,keepPrevious:!!shown.preparedPreview},
+        future&&h('span',{key:'f',className:'trip-summary-future'},'Đặt trước'),
+        h('span',{key:'s',className:'summary-cache-updated',role:'status'},status||'',shown.updating?h('em',{className:'trip-summary-renewing'},' · đang tạo mới…'):null))
     )
   );
 }

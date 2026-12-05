@@ -2550,3 +2550,32 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .production-date-step:disabled{opacity:.45}
 @media(max-width:768px){.production-date-step{width:40px;min-height:44px}}
 @media(max-width:520px){.production-summary-filters .production-date-shift{grid-template-columns:minmax(0,1fr)!important}}
+/* V962: Đơn tổng — bỏ dòng tiêu đề; thanh trên gọn (vừa chữ); nhãn "Cập nhật" nằm góc phải dòng chuyến đầu trên ảnh */
+.trip-summary-compact-bar{gap:6px;padding:5px 8px;padding-top:calc(5px + env(safe-area-inset-top))}
+.trip-summary-back{width:32px;height:32px;font-size:20px}
+.trip-summary-date{flex:0 0 auto;max-width:none;height:32px;border-radius:7px}
+.trip-summary-date>button{height:32px;font-size:20px;min-width:30px;padding:0 7px}
+.trip-summary-date .trip-summary-date-value{flex:0 0 auto;font-size:14px;font-weight:700;padding:0 8px}
+.trip-summary-group-toggle{height:32px;min-width:0;gap:6px;font-size:13px;padding:0 4px}
+.trip-summary-group-toggle .knob{width:24px;height:24px}
+.trip-summary-group-toggle.samsung{padding-right:11px}
+.trip-summary-group-toggle.dt{padding-left:11px}
+.trip-summary-compact-bar .trip-summary-driver-toggle{margin-left:auto;color:#fff;font-size:12px;white-space:nowrap}
+.trip-summary-compact-bar .trip-summary-driver-toggle input{width:auto;min-height:0;margin:0}
+.trip-summary-compact-bar .trip-summary-driver-toggle+.trip-summary-group-toggle{margin-left:0}
+@media(max-width:640px){
+  .trip-summary-date>button{font-size:20px;min-width:28px;padding:0 6px}
+  .trip-summary-date .trip-summary-date-value{font-size:14px}
+  .trip-summary-group-toggle{min-width:0;font-size:13px}
+}
+.trip-summary-quick-image.has-badge{position:relative}
+.trip-summary-image-badge{position:absolute;top:3px;right:5px;display:flex;align-items:center;gap:4px;pointer-events:none;z-index:2}
+.trip-summary-image-badge .summary-cache-updated{margin:0;padding:1px 8px;font-size:12px;line-height:17px;font-weight:700;color:#174b38;background:rgba(255,255,255,.93);border:1px solid #2e6e50;border-radius:9px;white-space:nowrap}
+.trip-summary-image-badge .trip-summary-future{font-size:11px;line-height:17px;padding:1px 7px}
+.trip-summary-loading{flex-shrink:0;margin:8px 12px;font-size:13px;color:var(--tx2,#556)}
+@media(max-width:640px){.trip-summary-image-badge{top:2px;right:3px}.trip-summary-image-badge .summary-cache-updated{font-size:10.5px;line-height:15px;padding:0 6px}}
+/* V962: cỡ nhãn tỉ lệ theo bề rộng ảnh (dòng chuyến ≈ 4% bề rộng ảnh) để luôn nằm gọn trong dòng chuyến đầu */
+.trip-summary-quick-image.has-badge{container-type:inline-size}
+.trip-summary-image-badge{top:0.45cqw;right:0.6cqw}
+.trip-summary-image-badge .summary-cache-updated,.trip-summary-image-badge .trip-summary-future{font-size:clamp(9px,2.3cqw,14px)!important;line-height:1.3!important;padding:0 .6em!important}
+@media(max-width:640px){.trip-summary-compact-bar .trip-summary-driver-toggle+.trip-summary-group-toggle{margin-left:auto}}
