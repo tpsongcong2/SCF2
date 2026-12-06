@@ -1069,9 +1069,33 @@ function AdditionalTripOrderForm({trip,customers,products,sourceOrders=[],onSave
 function tripDefaultPointOrder(order,customers,trip){
   return scfTripOrderLocation(order,customers,trip).sequence;
 }
-function scfPointDeliverySequence(point,trip){
+// V964: thứ tự giao gắn theo ĐỊA ĐIỂM (tên + khu vực), không theo khách hàng. Địa điểm chuyển sang khách khác
+// (bản cũ ngừng bán, bản mới chưa có số) thì lấy số đã lưu ở bản cùng địa điểm; ưu tiên bản đang bán.
+function scfDeliveryLocationKey(point){
+  const clean=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase().replace(/[^a-z0-9]+/g,'');
+  return clean(point?.name||point?.address)+'|'+clean(point?.area);
+}
+const scfLocationSequenceCache=new WeakMap();
+function scfLocationSequenceIndex(customers,shiftId){
+  if(!customers||typeof customers!=='object')return new Map();
+  let byShift=scfLocationSequenceCache.get(customers);if(!byShift){byShift=new Map();scfLocationSequenceCache.set(customers,byShift);}
+  if(byShift.has(shiftId))return byShift.get(shiftId);
+  const index=new Map();
+  for(const customer of customers)for(const point of customer?.points||[]){
+    const value=numFmt(point?.deliveryOrderByShift?.[shiftId]);if(!(value>0))continue;
+    const key=scfDeliveryLocationKey(point),active=!point.customerStoppedAt,previous=index.get(key);
+    if(!previous||active&&!previous.active)index.set(key,{value,active});
+  }
+  byShift.set(shiftId,index);return index;
+}
+function scfLocationDeliverySequence(point,shiftId,customers){
+  const own=numFmt(point?.deliveryOrderByShift?.[shiftId]);
+  if(own>0||!point)return own;
+  return scfLocationSequenceIndex(customers,shiftId).get(scfDeliveryLocationKey(point))?.value||own;
+}
+function scfPointDeliverySequence(point,trip,customers){
   const shiftId=String(trip?.shiftId||'');
-  if(shiftId)return numFmt(point?.deliveryOrderByShift?.[shiftId]);
+  if(shiftId)return scfLocationDeliverySequence(point,shiftId,customers);
   // A named but unresolved shift must not inherit the old order for every shift.
   if(trip?.shiftName)return 0;
   return numFmt(point?.deliveryOrder??point?.deliverySeq??point?.deliveryIndex);
@@ -1084,7 +1108,7 @@ function scfTripOrderLocation(order,customers,trip){
   const pointId=String(point?.id||order.pointId||order.ptId||'');
   const customerId=String(resolved?.customer?.id||order.customerId||order.custId||'');
   return {
-    sequence:scfPointDeliverySequence(point,trip),
+    sequence:scfPointDeliverySequence(point,trip,customers),
     area:area||'\uffff',address:address||name||'\uffff',name,
     key:JSON.stringify(pointId?[customerId,pointId]:[customerId,area,address,name])
   };
@@ -1184,15 +1208,26 @@ function scfTripListWindow(filteredTrips,selection,key,pageSize=40){
 
 function DeliverySequenceSettingsTab({customers,setCustomers,currentUser,shifts=[]}){
   const[shiftId,setShiftId]=useState('');
-  const rows=(customers||[]).flatMap(customer=>(customer.points||[]).map(point=>({
-    customerId:customer.id,customerName:customer.name||customer.id||'—',pointId:point.id,pointName:point.name||point.address||point.id||'—',area:String(point.area||'Chưa phân khu vực').trim()||'Chưa phân khu vực',value:point.deliveryOrderByShift?.[shiftId]??''
-  }))).sort((a,b)=>a.area.localeCompare(b.area,'vi',{numeric:true,sensitivity:'base'})||(numFmt(a.value)||999999)-(numFmt(b.value)||999999)||a.pointName.localeCompare(b.pointName,'vi',{numeric:true,sensitivity:'base'}));
+  // V964: ẩn địa điểm đã ngừng bán (đã tới mốc "Ngừng bán"); thứ tự đã lưu của chúng giữ nguyên.
+  const nowMs=Date.now(),pointStopped=point=>!!point?.customerStoppedAt&&Date.parse(point.customerStoppedAt)<=nowMs;
+  const stoppedCount=(customers||[]).reduce((sum,customer)=>sum+(customer.points||[]).filter(pointStopped).length,0);
+  // V964: mỗi địa điểm 1 dòng (gộp các khách hàng đang bán tại cùng địa điểm), thứ tự dùng chung.
+  const locationRows=new Map();
+  for(const customer of customers||[])for(const point of customer.points||[]){
+    if(pointStopped(point))continue;
+    const locationKey=scfDeliveryLocationKey(point);
+    if(!locationRows.has(locationKey))locationRows.set(locationKey,{locationKey,customerNames:[],pointName:point.name||point.address||point.id||'—',area:String(point.area||'Chưa phân khu vực').trim()||'Chưa phân khu vực',value:shiftId?scfLocationDeliverySequence(point,shiftId,customers)||'':''});
+    const row=locationRows.get(locationKey),name=customer.name||customer.id||'—';
+    if(!row.customerNames.includes(name))row.customerNames.push(name);
+    if(shiftId&&!(numFmt(row.value)>0)){const value=scfLocationDeliverySequence(point,shiftId,customers);if(value>0)row.value=value;}
+  }
+  const rows=[...locationRows.values()].map(row=>({...row,customerName:row.customerNames.join(', ')})).sort((a,b)=>a.area.localeCompare(b.area,'vi',{numeric:true,sensitivity:'base'})||(numFmt(a.value)||999999)-(numFmt(b.value)||999999)||a.pointName.localeCompare(b.pointName,'vi',{numeric:true,sensitivity:'base'}));
   const areaOptions=[...new Set(rows.map(row=>row.area))];
   const[areasByShift,setAreasByShift]=useState({});
   const selectedAreas=shiftId?(areasByShift[shiftId]??areaOptions.filter(area=>rows.some(row=>row.area===area&&numFmt(row.value)>0))):[];
   const toggleArea=area=>setAreasByShift(previous=>({...previous,[shiftId]:selectedAreas.includes(area)?selectedAreas.filter(name=>name!==area):[...selectedAreas,area]}));
   const[draft,setDraft]=useState({});
-  const rowKey=row=>JSON.stringify([shiftId,row.customerId,row.pointId]);
+  const rowKey=row=>JSON.stringify([shiftId,row.locationKey]);
   useEffect(()=>{
     setDraft(current=>{
       const next={...current};
@@ -1219,7 +1254,8 @@ function DeliverySequenceSettingsTab({customers,setCustomers,currentUser,shifts=
     if(invalid){window.showToast('Thứ tự của '+invalid.pointName+' phải là số nguyên từ 1 trở lên hoặc để trống.','warn');return;}
     const stamp=fmtDT(),actor=currentUser?.name||'';
     setCustomers(previous=>(previous||[]).map(customer=>({...customer,points:(customer.points||[]).map(point=>{
-      const key=rowKey({customerId:customer.id,pointId:point.id});
+      // V964: ghi cho mọi bản ghi cùng địa điểm (kể cả bản đã ngừng bán / khách cũ) để chuyển khách vẫn giữ thứ tự.
+      const key=rowKey({locationKey:scfDeliveryLocationKey(point)});
       if(!Object.prototype.hasOwnProperty.call(draft,key))return point;
       const value=String(draft[key]||'').trim();
       return{...point,deliveryOrderByShift:{...point.deliveryOrderByShift,[shiftId]:value?Number(value):''},updatedAt:stamp,updatedBy:actor};
@@ -1236,7 +1272,7 @@ function DeliverySequenceSettingsTab({customers,setCustomers,currentUser,shifts=
         h('button',{type:'button',className:'bp',disabled:!shiftId,onClick:save,style:{marginLeft:'auto'}},h('i',{className:'ti ti-device-floppy'}),' Lưu thứ tự')
       ),
       h('fieldset',{disabled:!shiftId,style:{marginTop:12,padding:12,border:'1px solid var(--bd)',borderRadius:8}},
-        h('legend',{style:{padding:'0 6px',fontSize:13,fontWeight:600}},'Khu vực hiển thị · có thể chọn nhiều'),
+        h('legend',{style:{padding:'0 6px',fontSize:13,fontWeight:600}},'Khu vực hiển thị · có thể chọn nhiều'+(stoppedCount?' · đã ẩn '+stoppedCount+' địa điểm ngừng bán':'')),
         h('div',{style:{display:'flex',gap:10,flexWrap:'wrap'}},areaOptions.map(name=>h('label',{key:name,style:{display:'inline-flex',alignItems:'center',gap:6,padding:'6px 10px',border:'1px solid var(--bd)',borderRadius:6,cursor:shiftId?'pointer':'default'}},h('input',{type:'checkbox','aria-label':'Khu vực '+name,checked:selectedAreas.includes(name),onChange:()=>toggleArea(name),style:{width:16,height:16,margin:0}}),name))),
         h('div',{style:{fontSize:12,color:'var(--tx2)',marginTop:8}},shiftId?'Các bếp của những khu vực đã chọn dùng chung thứ tự trong ca. Bỏ tích chỉ ẩn khu vực khỏi bảng, không xóa thứ tự đã lưu.':'Chọn ca giao hàng để chọn khu vực.')
       )
@@ -1750,9 +1786,11 @@ function TripQuickSummaryModal({currentUser,employees=[],loadData=scfLoadQuickTr
     const refresh=async()=>{if(cancelled||checking||document.hidden||!navigator.onLine)return;checking=true;try{
       // V926: ảnh đã cũ gần 60 giây thì xin máy chủ vẽ trực tiếp, tối đa mỗi phút một lần.
       const askLive=staleFor>=50&&Date.now()-liveAsked>=60000;if(askLive)liveAsked=Date.now();
-      const next=await scfReadPreparedSummary('trip',result.date,{group:result.group,showDriverName:result.showDriverName,liveFallback:askLive});
+      // V964: gửi bản đang có; máy chủ mới trả "unchanged" (không kèm ảnh) nếu chưa có bản mới → giảm egress.
+      const next=await scfReadPreparedSummary('trip',result.date,{group:result.group,showDriverName:result.showDriverName,liveFallback:askLive,...(!askLive&&generationRef.current?{knownGeneration:generationRef.current,knownUpdatedAt:knownAtRef.current}:{})});
       if(cancelled||accessKey!==scfQuickSummaryAccessKey(viewerRef.current))return;
       if(next)staleFor=next.stale?Number(next.staleSeconds)||0:0;
+      if(next?.unchanged){setResult(prev=>prev?{...prev,updating:!!next.stale}:prev);return;}
       if(!next?.ready){setResult(prev=>prev?{...prev,updating:true}:prev);return;}
       if(next.empty){setError('Chuyến đã thay đổi; không còn đơn trong phạm vi này.');setResult(null);return;}
       // Bản cũ (stale) vẫn giữ ảnh đang xem; chỉ thay ảnh khi máy chủ có bản khác bản đang hiện.
@@ -1766,6 +1804,7 @@ function TripQuickSummaryModal({currentUser,employees=[],loadData=scfLoadQuickTr
     return()=>{cancelled=true;clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
   },[result?.date,result?.group,result?.showDriverName,result?.preparedPreview?true:false,result?.cacheWatching,accessKey]);
   const shown=result&&result.accessKey===accessKey?result:null;
+  const generationRef=React.useRef(''),knownAtRef=React.useRef('');generationRef.current=result?.preparedPreview?String(result.generation||''):'';knownAtRef.current=result?.preparedPreview?String(result.liveAt||result.updatedAt||''):'';
   // V887: một dòng gọn phía trên ảnh — "ĐƠN SAMSUNG" bên trái, "Cập nhật 22:30 20/11" bên phải.
   const status=!shown?null:shown.preparedPreview?'Cập nhật '+scfSummaryShortTime(shown.updatedAt):'Tạo tại máy '+scfSummaryShortTime(shown.localAt);
   const future=date>scfQuickSummaryRelativeDate(1);
