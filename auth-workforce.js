@@ -265,6 +265,19 @@ async function scfStampAttendancePhoto(dataUrl,info={}){
     return canvas.toDataURL('image/jpeg',0.85);
   }catch{return dataUrl;}
 }
+// V971: đồng hồ giờ + ngày ở chân khung camera chấm công (theo giờ máy chủ nếu đã đo được độ lệch).
+const SCF_ATT_WEEKDAYS=['Chủ nhật','Thứ Hai','Thứ Ba','Thứ Tư','Thứ Năm','Thứ Sáu','Thứ Bảy'];
+function scfAttendanceClockParts(ms){
+  const d=new Date(ms),p=n=>String(n).padStart(2,'0');
+  return {time:p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()),date:SCF_ATT_WEEKDAYS[d.getDay()]+', '+p(d.getDate())+'/'+p(d.getMonth()+1)+'/'+d.getFullYear()};
+}
+function AttendanceCameraClock(){
+  const now=()=>typeof scfServerNow==='function'?scfServerNow():Date.now();
+  const[ms,setMs]=useState(now);
+  useEffect(()=>{const timer=setInterval(()=>setMs(now()),1000);return()=>clearInterval(timer);},[]);
+  const parts=scfAttendanceClockParts(ms);
+  return h('div',{className:'att-camera-clock','aria-live':'off'},h('b',null,parts.time),h('span',null,parts.date));
+}
 function CameraBox({onCapture,preview,setPreview,template,setTemplate,autoOpenSignal,simple=false,personName=''}) {
   const videoRef=useRef(null);const streamRef=useRef(null);
   const[started,setStarted]=useState(false);const[msg,setMsg]=useState('');const[processing,setProcessing]=useState(false);
@@ -381,7 +394,8 @@ function CameraBox({onCapture,preview,setPreview,template,setTemplate,autoOpenSi
       started&&simple&&h('div',{className:'att-camera-live'+(matchedName?' matched':'')},matchedName?h('span',null,h('i',{className:'ti ti-user-check'}),' '+matchedName):h('span',null,h('i',{className:'ti ti-scan'}),' Tự nhận diện')),
       started?h('video',{ref:videoRef,autoPlay:true,playsInline:true,muted:true})
       :preview?h('img',{src:preview})
-      :h('div',{style:{textAlign:'center',padding:20}},h('i',{className:'ti ti-camera',style:{fontSize:42,display:'block',marginBottom:8}}),'Camera chấm công')
+      :h('div',{style:{textAlign:'center',padding:20}},h('i',{className:'ti ti-camera',style:{fontSize:42,display:'block',marginBottom:8}}),'Camera chấm công'),
+      simple&&h(AttendanceCameraClock)
     ),
     msg&&h('div',{style:{fontSize:12,color:'#A32D2D',marginTop:8}},msg),
     h('div',{style:{display:'flex',gap:6,flexWrap:'wrap',marginTop:10}},

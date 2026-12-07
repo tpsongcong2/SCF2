@@ -2,13 +2,43 @@
 const SCF_PRINT_QUEUE_KEY='scf_print_jobs';
 // V967: hàng đợi in được chương trình in tải lại ~5 giây/lần → bỏ nội dung nặng của lệnh đã in xong (>15 phút) và bỏ hẳn lệnh xong >6 giờ.
 const SCF_PRINT_HEAVY_FIELDS=['html','images','svgs','labelDetails','orderSnapshots','pdf','png','preview'];
-function scfCompactPrintQueueClient(queue,now=Date.now()){
+// V969: giờ theo máy chủ — tránh máy lệch giờ làm lệnh in bị hủy sớm/muộn; lệch > 1 phút thì cảnh báo trên máy đó.
+const SCF_CLOCK_WARN_MS=60000;
+function scfClockOffsetMs(){const v=Number(window.__SCF_CLOCK_OFFSET_MS);return Number.isFinite(v)?v:0;}
+function scfServerNow(){return Date.now()+scfClockOffsetMs();}
+function scfServerNowIso(){return new Date(scfServerNow()).toISOString();}
+function scfPrintPendingExpireMinutes(){const n=Math.round(Number(window.__SCF_UI_SETTINGS?.driverPrinters?.pendingExpireMinutes));return Number.isFinite(n)&&n>=1&&n<=60?n:2;}
+function scfClockOffsetText(ms){const s=Math.round(Math.abs(ms)/1000),m=Math.floor(s/60);return (m?m+' phút ':'')+(s%60?s%60+' giây':'').trim();}
+async function scfMeasureClockOffset(){
+  if(typeof invokeScfAuth!=='function')return null;
+  const t0=Date.now();const {data,error}=await invokeScfAuth({body:{action:'server_time'}},8000);const t1=Date.now();
+  const server=Date.parse(String(data?.now||''));
+  if(error||!Number.isFinite(server)||t1-t0>10000)return null;
+  const offset=Math.round(server+(t1-t0)/2-t1);window.__SCF_CLOCK_OFFSET_MS=offset;return offset;
+}
+function ScfClockSkewBanner(){
+  const[offset,setOffset]=useState(null),[hidden,setHidden]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    const check=async()=>{if(document.visibilityState==='hidden')return;try{const v=await scfMeasureClockOffset();if(active&&v!==null)setOffset(v);}catch(error){console.warn('Clock check:',error?.message||error);}};
+    const start=setTimeout(check,3000),timer=setInterval(check,30*60*1000);
+    const onVisible=()=>{if(document.visibilityState==='visible')check();};document.addEventListener('visibilitychange',onVisible);
+    return()=>{active=false;clearTimeout(start);clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);};
+  },[]);
+  if(offset===null||Math.abs(offset)<=SCF_CLOCK_WARN_MS||hidden)return null;
+  return h('div',{className:'scf-usage-banner warn scf-clock-banner',role:'alert'},
+    h('i',{className:'ti ti-clock-exclamation'}),
+    h('div',{className:'scf-usage-banner-text'},h('b',null,'Đồng hồ máy này đang '+(offset>0?'chậm ':'nhanh ')+scfClockOffsetText(offset)+' so với giờ máy chủ. '),'Vào Cài đặt → Ngày & giờ, bật "Đặt giờ tự động" rồi mở lại app. Lệnh in vẫn được tính theo giờ máy chủ.'),
+    h('button',{type:'button',className:'bs',onClick:async()=>{const v=await scfMeasureClockOffset().catch(()=>null);if(v!==null)setOffset(v);}},'Kiểm tra lại'),
+    h('button',{type:'button',className:'bi','aria-label':'Ẩn cảnh báo',title:'Ẩn tới khi tải lại app',onClick:()=>setHidden(true)},h('i',{className:'ti ti-x'})));
+}
+function scfCompactPrintQueueClient(queue,now=scfServerNow(),expireMinutes=scfPrintPendingExpireMinutes()){
   return (Array.isArray(queue)?queue:[]).filter(Boolean).flatMap(job=>{
     const status=String(job.status||'');
     if(status==='pending'){
-      // V968: lệnh chờ quá 2 phút chưa in → tự hủy, cần thì bấm in lại.
+      // V968/V969: lệnh chờ quá N phút (cài đặt, mặc định 2) chưa in → tự hủy, cần thì bấm in lại.
       const created=Date.parse(String(job.createdAt||''));
-      if(Number.isFinite(created)&&now-created>2*60000){const light={...job};SCF_PRINT_HEAVY_FIELDS.forEach(field=>delete light[field]);return [{...light,compacted:true,status:'error',error:'Lệnh in quá 2 phút chưa được in, đã tự hủy. Bấm in lại nếu cần.',failedAt:new Date(now).toISOString()}];}
+      if(Number.isFinite(created)&&now-created>expireMinutes*60000){const light={...job};SCF_PRINT_HEAVY_FIELDS.forEach(field=>delete light[field]);return [{...light,compacted:true,status:'error',error:'Lệnh in quá '+expireMinutes+' phút chưa được in, đã tự hủy. Bấm in lại nếu cần.',failedAt:new Date(now).toISOString()}];}
       return [job];
     }
     if(!['done','error','failed','uncertain','cancelled'].includes(status))return [job];
@@ -179,7 +209,7 @@ async function scfQueueLabelPrint({agentId,printerRole='x350',label,title,paperW
     previewRotate180:!!rotate180,
     ...(android?{labelDetails}:{}),
     status:'pending',
-    createdAt:new Date().toISOString(),
+    createdAt:scfServerNowIso(),
     attempts:0
   };
   beforeEnqueue?.();
@@ -223,7 +253,7 @@ async function scfQueueA4Print(html,{agentId,title='Đơn hàng SCF',tripContext
     paperHeightMm:297,
     html:String(html||''),
     status:'pending',
-    createdAt:new Date().toISOString(),
+    createdAt:scfServerNowIso(),
     attempts:0
   };
   if(!job.html)throw new Error('Không tạo được nội dung đơn hàng để in.');

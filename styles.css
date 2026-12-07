@@ -2588,3 +2588,16 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .delivery-product-filter-row.on{background:#e3f2ea;color:#174b38;font-weight:700}
 .delivery-product-filter-row.all{font-weight:700}
 .delivery-column-filter-popup .delivery-product-filter-row input{width:auto;min-height:0;margin:0;flex:none}
+/* V970: màn chấm công nhân viên/quản lý — khung camera lớn, rộng hết khung, dọc 3:4 (trước bị giới hạn 240–280px trên điện thoại) */
+.attendance-employee-simple .att-camera{width:100%;aspect-ratio:3/4;max-height:min(68vh,640px)}
+.attendance-employee-simple .att-camera-live{font-size:14px;padding:6px 12px}
+.attendance-employee-simple .att-camera-live.matched{font-size:16px}
+@media(max-width:480px){
+  .attendance-employee-simple .attendance-employee-camera{padding:10px}
+  .attendance-employee-simple .att-camera{max-height:min(70vh,620px)}
+}
+/* V971: giờ + ngày ở chân khung camera chấm công */
+.att-camera-clock{position:absolute;left:0;right:0;bottom:0;z-index:2;display:flex;align-items:baseline;justify-content:center;gap:10px;flex-wrap:wrap;padding:18px 12px 10px;background:linear-gradient(to top,rgba(0,0,0,.72),rgba(0,0,0,0));color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);pointer-events:none}
+.att-camera-clock b{font-size:28px;font-weight:800;letter-spacing:.5px;font-variant-numeric:tabular-nums}
+.att-camera-clock span{font-size:15px;font-weight:600}
+@media(max-width:480px){.att-camera-clock b{font-size:26px}.att-camera-clock span{font-size:14px}}

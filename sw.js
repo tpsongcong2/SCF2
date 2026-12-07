@@ -1,4 +1,4 @@
-const CACHE = 'scf-v968';
+const CACHE = 'scf-v972';
 const ASSETS = [
   './',
   './index.html',
@@ -7,11 +7,11 @@ const ASSETS = [
   './vendor/supabase.min.js?v=358',
   './vendor/react.production.min.js?v=358',
   './vendor/react-dom.production.min.js?v=358',
-  './styles.css?v=963',
+  './styles.css?v=971',
   './runtime.js?v=910',
   './storage.js?v=925',
   './android-print.js?v=860',
-  './print-agent.js?v=968',
+  './print-agent.js?v=969',
   './print-lan.js?v=860',
   './driver-print-history.js?v=908',
   './attendance-requests.js?v=925',
@@ -25,7 +25,7 @@ const ASSETS = [
   './auth.js',
   './server-auth.js?v=948',
   './usage-alerts.js?v=948',
-  './templates.js?v=927',
+  './templates.js?v=969',
   './ui-common.js?v=860',
   './invoice-orientation.js?v=737',
   './invoice-orientation-store.js?v=723',
@@ -45,7 +45,7 @@ const ASSETS = [
   './navigation-reports.js?v=950',
   './order-detail.js?v=927',
   './delivery-shifts.js?v=939',
-  './auth-workforce.js?v=958',
+  './auth-workforce.js?v=971',
   './quotations.js',
   './finance.js?v=927',
   './accounting-mobile.js?v=945',
@@ -54,10 +54,10 @@ const ASSETS = [
   './delivery-catalog-edit.js?v=733',
   './qrcode.min.js?v=357',
   './import-tools.js?v=950',
-  './trips.js?v=964',
+  './trips.js?v=972',
   './order-labels.js?v=860',
   './accounting-print.js?v=860',
-  './driver-production-link.js?v=911',
+  './driver-production-link.js?v=969',
   './agent-registry-ui.js?v=788',
   './driver-orders-mobile.js?v=907',
   './driver-label-print.js?v=908',
@@ -75,7 +75,7 @@ const ASSETS = [
   './permissions.js?v=959',
   './split-view.js?v=904',
   './permission-settings.js?v=956',
-  './app.js?v=968',
+  './app.js?v=972',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
@@ -88,7 +88,7 @@ const ASSETS = [
 // thật sự cần tới; tránh tải lặp toàn bộ ứng dụng và ba bản font ngay lần mở đầu.
 const PRECACHE_ASSETS = [
   './index.html',
-  './styles.css?v=963',
+  './styles.css?v=971',
   './vendor/tabler-icons.min.css?v=394'
 ];
 
