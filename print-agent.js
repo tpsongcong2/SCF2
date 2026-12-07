@@ -1,5 +1,24 @@
 /* SCF Print Agent bridge: render label SVGs, upload them and enqueue a Windows print job. */
 const SCF_PRINT_QUEUE_KEY='scf_print_jobs';
+// V967: hàng đợi in được chương trình in tải lại ~5 giây/lần → bỏ nội dung nặng của lệnh đã in xong (>15 phút) và bỏ hẳn lệnh xong >6 giờ.
+const SCF_PRINT_HEAVY_FIELDS=['html','images','svgs','labelDetails','orderSnapshots','pdf','png','preview'];
+function scfCompactPrintQueueClient(queue,now=Date.now()){
+  return (Array.isArray(queue)?queue:[]).filter(Boolean).flatMap(job=>{
+    const status=String(job.status||'');
+    if(status==='pending'){
+      // V968: lệnh chờ quá 2 phút chưa in → tự hủy, cần thì bấm in lại.
+      const created=Date.parse(String(job.createdAt||''));
+      if(Number.isFinite(created)&&now-created>2*60000){const light={...job};SCF_PRINT_HEAVY_FIELDS.forEach(field=>delete light[field]);return [{...light,compacted:true,status:'error',error:'Lệnh in quá 2 phút chưa được in, đã tự hủy. Bấm in lại nếu cần.',failedAt:new Date(now).toISOString()}];}
+      return [job];
+    }
+    if(!['done','error','failed','uncertain','cancelled'].includes(status))return [job];
+    const finished=['printedAt','failedAt','doneAt','updatedAt','claimedAt','createdAt'].map(field=>Date.parse(String(job[field]||''))).find(Number.isFinite);
+    if(!Number.isFinite(finished))return [job];
+    if(now-finished>6*3600000)return [];
+    if(now-finished>15*60000&&SCF_PRINT_HEAVY_FIELDS.some(field=>Object.prototype.hasOwnProperty.call(job,field))){const light={...job};SCF_PRINT_HEAVY_FIELDS.forEach(field=>delete light[field]);light.compacted=true;return [light];}
+    return [job];
+  });
+}
 const SCF_PRINT_SETTINGS_KEY='scf_print_agent_settings';
 
 function scfPrintAgentSettings({trip=false}={}){
@@ -165,7 +184,7 @@ async function scfQueueLabelPrint({agentId,printerRole='x350',label,title,paperW
   };
   beforeEnqueue?.();
   if(scoped){const {data,error}=await invokeScfAuth({body:{action:'driver_print',transport:android?'android':undefined,job,tripContext}});if(error||!data?.ok)throw new Error(await serverFunctionErrorMessage(error,data,'Chưa gửi được lệnh in cho chuyến.'));if(android){if(!data.androidAccess)throw Error('Máy chủ chưa hỗ trợ app XPRINTER 420.');job.transport='android';job.androidAccess=data.androidAccess;window.scfQueueAndroidHandoff(data.androidAccess,job.title,svgs.length,{deferOpen:deferNativeOpen});}}
-  else await dbSet(SCF_PRINT_QUEUE_KEY,[...queue.filter(Boolean),job]);
+  else await dbSet(SCF_PRINT_QUEUE_KEY,[...scfCompactPrintQueueClient(queue),job]);
   scfSavePrintAgentSettings({agentId:target});
   return job;
 }
@@ -210,7 +229,7 @@ async function scfQueueA4Print(html,{agentId,title='Đơn hàng SCF',tripContext
   if(!job.html)throw new Error('Không tạo được nội dung đơn hàng để in.');
   beforeEnqueue?.();
   if(scoped){const {data,error}=await invokeScfAuth({body:{action:'driver_print',job,tripContext}});if(error||!data?.ok)throw new Error(await serverFunctionErrorMessage(error,data,'Chưa gửi được lệnh in cho chuyến.'));}
-  else await dbSet(SCF_PRINT_QUEUE_KEY,[...queue.filter(Boolean),job]);
+  else await dbSet(SCF_PRINT_QUEUE_KEY,[...scfCompactPrintQueueClient(queue),job]);
   scfSavePrintAgentSettings({agentId:target});
   return job;
 }
