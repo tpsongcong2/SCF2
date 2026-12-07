@@ -298,12 +298,13 @@ function scfSyncPatchSummary(patches){
 function scfBuildSyncDiagnostics(){
   const report=window.scfGetSyncReport?.()||{},actorId=String(window.__SCF_ACCESS_CONTEXT?.employeeId||'');
   const entries=(window.__SCF_AUTH_DIAGNOSTICS||[]).filter(entry=>!entry.actorId||String(entry.actorId)===actorId).map(entry=>({
-    id:entry.id,stage:entry.stage,ms:entry.ms,status:entry.status,outcome:entry.outcome,at:entry.at,
+    id:entry.id,stage:entry.stage,ms:entry.ms,status:entry.status,outcome:entry.outcome,at:entry.at,...(entry.sentBytes?{sentBytes:entry.sentBytes,packedBytes:entry.packedBytes||0}:{}),
     server:entry.server?{ms:entry.server.ms,steps:(entry.server.steps||[]).map(step=>({stage:step.stage,ms:step.ms,ok:step.ok,code:step.code}))}:undefined
   }));
   return {version:typeof SCF_BUILD_VERSION==='undefined'?'':SCF_BUILD_VERSION,createdAt:new Date().toISOString(),accountId:actorId,
     connection:{online:!!navigator.onLine,status:report.status,pending:report.pending},
     queue:(report.items||[]).map(item=>({key:item.key,mode:item.mode,updatedAt:item.updatedAt,bytes:item.bytes,recordCount:item.recordCount,attempts:item.attempts,changes:scfSyncPatchSummary(readSyncQueue()[item.key]?.patches)})),
+    deltas:(Array.isArray(window.__SCF_DELTA_LOG)?window.__SCF_DELTA_LOG:[]).slice(0,10),
     metrics:(report.metrics||[]).map(item=>({key:item.key,mode:item.mode,bytes:item.bytes,durationMs:item.durationMs,ok:item.ok,at:item.at,code:item.code,conflictIds:item.conflictIds})),requests:entries};
 }
 window.scfDownloadSyncDiagnostics=function(){

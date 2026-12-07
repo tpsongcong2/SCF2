@@ -52,16 +52,36 @@ async function scfInflateGzipBlob(data){
   if(typeof window!=='undefined'){const s=window.__SCF_GZIP_STATS=window.__SCF_GZIP_STATS||{responses:0,packedBytes:0,rawBytes:0};s.responses++;s.packedBytes+=data.size;s.rawBytes+=text.length;}
   return JSON.parse(text);
 }
+// V973: nén gzip phần gửi lên khi nội dung lớn (vd danh sách chuyến ~9MB → ~1MB) để mạng chậm vẫn lưu kịp.
+// Máy chủ cũ chưa hiểu lệnh 'packed' trả "Yêu cầu không hợp lệ" → tự gửi lại kiểu cũ.
+const SCF_PACK_MIN_CHARS=200000;
+let scfPackedUnsupported=false;
+async function scfPackRequestBody(text){
+  if(scfPackedUnsupported||typeof CompressionStream!=='function'||typeof Blob==='undefined'||text.length<SCF_PACK_MIN_CHARS)return '';
+  const packed=new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  let binary='';for(let i=0;i<packed.length;i+=0x8000)binary+=String.fromCharCode.apply(null,packed.subarray(i,i+0x8000));
+  return btoa(binary);
+}
+async function scfOldServerRejectedPacked(result){
+  if(Number(result?.error?.context?.status||0)!==400)return false;
+  let body=null;try{body=await result.error.context.clone().json();}catch{}
+  return /^Yêu cầu không hợp lệ\.?$/.test(String(body?.error||'').trim());
+}
 async function invokeScfAuthOnce(options,timeoutMs=SCF_AUTH_REQUEST_TIMEOUT_MS){
   if(!sb)throw new Error('Chưa kết nối được máy chủ xác thực.');
   const controller=new AbortController();
   const started=Date.now(),action=String(options?.body?.action||'request');
   const actorId=String(typeof window==='undefined'?'':window.__SCF_ACCESS_CONTEXT?.employeeId||'');
   const diagnosticId='scf-'+started.toString(36)+'-'+Math.random().toString(36).slice(2,10);
-  let timer,status=0,outcome='error',server;
+  let timer,status=0,outcome='error',server,sentBytes=0,packedBytes=0;
   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();const error=new Error('Supabase timeout — '+action+' — mã '+diagnosticId);error.code='SCF_REMOTE_TIMEOUT';reject(error);},Math.max(1000,Number(timeoutMs)||SCF_AUTH_REQUEST_TIMEOUT_MS));});
   try{
-    const result=await Promise.race([sb.functions.invoke('scf-auth',{...options,body:{...options.body,diagnosticId,...(SCF_GZIP_SUPPORTED?{scfGzip:1}:{})},signal:controller.signal}),timeout]);
+    let body={...options.body,diagnosticId,...(SCF_GZIP_SUPPORTED?{scfGzip:1}:{})};
+    const text=JSON.stringify(body);sentBytes=text.length;
+    const packed=await scfPackRequestBody(text);
+    if(packed){packedBytes=packed.length;body={action:'packed',packedAction:action,key:String(options.body?.key||''),diagnosticId,scfPacked:packed,...(SCF_GZIP_SUPPORTED?{scfGzip:1}:{})};}
+    const result=await Promise.race([sb.functions.invoke('scf-auth',{...options,body,signal:controller.signal}),timeout]);
+    if(packed&&result?.error&&await scfOldServerRejectedPacked(result)){scfPackedUnsupported=true;clearTimeout(timer);return invokeScfAuthOnce(options,timeoutMs);}
     if(result&&!result.error&&result.data)result.data=await scfInflateGzipBlob(result.data);
     status=Number(result?.error?.context?.status||(!result?.error?200:0));
     server=result?.data?.diagnostic;
@@ -77,7 +97,7 @@ async function invokeScfAuthOnce(options,timeoutMs=SCF_AUTH_REQUEST_TIMEOUT_MS){
     throw error;
   }finally{
     clearTimeout(timer);
-    scfRecordAuthDiagnostic({id:diagnosticId,actorId,stage:action,ms:Date.now()-started,status,outcome,at:new Date().toISOString(),server:server?{ms:server.ms,steps:(server.steps||[]).map(step=>({stage:step.stage,ms:step.ms,ok:step.ok,code:step.code}))}:undefined});
+    scfRecordAuthDiagnostic({id:diagnosticId,actorId,stage:action,ms:Date.now()-started,status,outcome,at:new Date().toISOString(),...(sentBytes>=SCF_PACK_MIN_CHARS?{sentBytes,packedBytes}:{}),server:server?{ms:server.ms,steps:(server.steps||[]).map(step=>({stage:step.stage,ms:step.ms,ok:step.ok,code:step.code}))}:undefined});
   }
 }
 
@@ -328,23 +348,43 @@ async function serverSaveAutoTripsPartial(trips,removedIds,requestTimeoutMs=SCF_
 
 // V896: danh sách chuyến (~2000 chuyến, ~3MB) không gửi cả danh sách + bản gốc (~6MB) nữa:
 // chỉ gửi các chuyến thay đổi kèm bản gốc của chúng. Máy chủ cũ chưa hiểu thì tự gửi kiểu cũ.
-function scfCollectionDelta(value,baseValue){
-  if(!Array.isArray(value)||!Array.isArray(baseValue))return null;
+// V974: so sánh không phụ thuộc thứ tự trường → chuyến chỉ bị đổi thứ tự trường (không đổi nội dung) không bị coi là thay đổi.
+function scfStableJson(value){
+  if(Array.isArray(value))return '['+value.map(item=>item===undefined?'null':scfStableJson(item)).join(',')+']';
+  if(value&&typeof value==='object'){const keys=Object.keys(value).filter(k=>value[k]!==undefined).sort();return '{'+keys.map(k=>JSON.stringify(k)+':'+scfStableJson(value[k])).join(',')+'}';}
+  return JSON.stringify(value)??'null';
+}
+function scfSameSyncItem(a,b){return a===b||JSON.stringify(a)===JSON.stringify(b)||scfStableJson(a)===scfStableJson(b);}
+// V974: ghi lại mỗi lần lưu danh sách chuyến/thông báo gửi bao nhiêu mục thay đổi, hoặc vì sao phải gửi cả danh sách.
+function scfLogCollectionDelta(key,info){
+  if(typeof window==='undefined')return;
+  const rows=Array.isArray(window.__SCF_DELTA_LOG)?window.__SCF_DELTA_LOG:[];
+  window.__SCF_DELTA_LOG=[{key,at:new Date().toISOString(),...info},...rows].slice(0,20);
+}
+function scfCollectionDelta(value,baseValue,key=''){
+  const fail=reason=>{scfLogCollectionDelta(key,{mode:'full',reason});return null;};
+  if(!Array.isArray(value))return fail('Dữ liệu không phải danh sách');
+  if(!Array.isArray(baseValue))return fail('Không có bản gốc để so sánh');
   const idOf=item=>String(item?.id||'').trim(),baseById=new Map(),seen=new Set(),changes=[];
-  for(const item of baseValue){const id=idOf(item);if(!id||baseById.has(id))return null;baseById.set(id,item);}
+  for(const item of baseValue){const id=idOf(item);if(!id)return fail('Bản gốc có mục không có mã');if(baseById.has(id))return fail('Bản gốc trùng mã '+id);baseById.set(id,item);}
   for(const item of value){
-    const id=idOf(item);if(!id||seen.has(id))return null;seen.add(id);
-    const base=baseById.get(id);if(!base||JSON.stringify(base)!==JSON.stringify(item))changes.push({id,base:base||null,value:item});
+    const id=idOf(item);if(!id)return fail('Có mục không có mã');if(seen.has(id))return fail('Trùng mã '+id);seen.add(id);
+    const base=baseById.get(id);if(!base||!scfSameSyncItem(base,item))changes.push({id,base:base||null,value:item});
   }
   for(const [id,base] of baseById)if(!seen.has(id))changes.push({id,base,value:null});
-  return changes.length&&changes.length<=1500?changes:null;
+  // V973: không có thay đổi → [] (khỏi gửi cả danh sách); tới 3000 mục thay đổi vẫn gửi phần thay đổi (máy chủ nhận ≤3000).
+  if(changes.length>3000)return fail('Quá 3000 mục thay đổi ('+changes.length+')');
+  scfLogCollectionDelta(key,{mode:'delta',changes:changes.length,total:value.length});
+  return changes;
 }
 let scfCollectionDeltaUnsupported=false;
 async function serverSavePermittedCollection(key,value,expectedUpdatedAt='',baseValue,requestTimeoutMs=SCF_AUTH_REQUEST_TIMEOUT_MS){
   if(!sb)throw new Error('Chưa kết nối được máy chủ dữ liệu.');
   // V946: Thông báo cũng gửi phần thay đổi (cần máy chủ V946; máy chủ cũ tự quay về cách gửi toàn bộ).
-  const changes=['scf_trips','scf_notifications'].includes(key)&&!scfCollectionDeltaUnsupported?scfCollectionDelta(value,baseValue):null;
-  if(changes){
+  const changes=['scf_trips','scf_notifications'].includes(key)&&!scfCollectionDeltaUnsupported?scfCollectionDelta(value,baseValue,key):null;
+  // V974: không chuyến nào thay đổi → không gửi gì lên máy chủ.
+  if(changes&&!changes.length)return{value,updatedAt:String(expectedUpdatedAt||'')};
+  if(changes&&changes.length){
     const{data,error}=await invokeScfAuth({body:{action:'save_permitted_collection',key,collectionDelta:{changes},enforceVersion:true,expectedUpdatedAt:String(expectedUpdatedAt||'')}},requestTimeoutMs);
     if(!error&&data?.ok&&data.delta===true){
       const saved=new Map((Array.isArray(data.items)?data.items:[]).map(item=>[String(item?.id||'').trim(),item]));

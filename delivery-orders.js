@@ -3050,9 +3050,40 @@ function deliveryOrderPageUnits(rows,byTrip,groupForOrder){
   });
   return [...groups.values()];
 }
+// V975: đổi ca SX riêng từng dòng sản phẩm (đơn có ≥2 sản phẩm). Dòng không chọn giữ nguyên ca hiện tại;
+// đơn đang "bằng tay cả đơn" thì các dòng còn lại được ghi rõ ca hiện tại của chúng trước khi tách.
+function scfProductionLineKey(line,index){return String(line?.id||('#'+index));}
+function scfTransferLineProduction(order,selection,rules,lineIds,stamp){
+  const lines=order.lines||[];
+  if(order.warehouseMerged)throw new Error('Đơn kho vận gộp không đổi ca SX theo từng dòng ở đây.');
+  if(!lines.some((line,i)=>lineIds.has(scfProductionLineKey(line,i))))throw new Error('Hãy chọn sản phẩm cần đổi ca SX.');
+  let timing=null;
+  if(selection.mode==='manual'){
+    const rule=rules.find(r=>String(r.id)===String(selection.ruleId)&&r.active!==false);
+    if(!rule||deliveryOrderDateKey(selection.prodDate)===null)throw new Error('Hãy chọn ngày SX và ca SX hợp lệ.');
+    if(selection.labelDate!==undefined&&(deliveryOrderDateKey(selection.labelDate)===null||!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(selection.labelTime||''))))throw new Error('Hãy chọn ngày in tem và giờ in tem hợp lệ.');
+    timing={prodDate:vnDateFromISO(toIsoDate(selection.prodDate)),prodTime:rule.start,prodWorkShiftId:rule.id,
+      ...(selection.labelDate!==undefined?{labelDate:vnDateFromISO(toIsoDate(selection.labelDate)),labelTime:selection.labelTime}:{})};
+  }
+  const keep=selection.linePlans||{},wasManual=order.prodShiftAssignMode==='manual';
+  const nextLines=lines.map((line,i)=>{
+    const key=scfProductionLineKey(line,i);
+    if(lineIds.has(key))return selection.mode==='auto'
+      ?{...line,shiftOverride:false,prodShiftId:'',prodDate:'',prodTime:'',prodWorkShiftId:'',labelDate:'',labelTime:'',productionScheduleResetAt:stamp}
+      :{...line,...timing,shiftOverride:true,productionScheduleResetAt:stamp};
+    if(wasManual&&!line.shiftOverride){
+      const plan=keep[key]||{};
+      return {...line,shiftOverride:true,prodDate:plan.prodDate||line.prodDate||order.prodDate||'',prodTime:plan.prodTime||line.prodTime||order.prodTime||'',prodWorkShiftId:plan.prodWorkShiftId||line.prodWorkShiftId||order.prodWorkShiftId||'',labelDate:plan.labelDate||line.labelDate||order.labelDate||'',labelTime:plan.labelTime||line.labelTime||order.labelTime||''};
+    }
+    return line;
+  });
+  return {...order,...(wasManual?{prodShiftAssignMode:'auto',productionScheduleVersion:2,prodShiftId:'',prodDate:'',prodTime:'',prodWorkShiftId:'',labelDate:'',labelTime:'',productionScheduleResetAt:stamp}:{}),lines:nextLines};
+}
 function scfTransferProduction(order,selection,rules=[]){
   if(!selection||selection.mode==='keep')return order;
   const stamp=new Date().toISOString();
+  const lineIds=Array.isArray(selection.lineIds)&&selection.lineIds.length?new Set(selection.lineIds.map(String)):null;
+  if(lineIds)return scfTransferLineProduction(order,selection,rules,lineIds,stamp);
   if(selection.mode==='auto')return {...order,prodShiftAssignMode:'auto',productionScheduleVersion:2,productionScheduleResetAt:stamp,productionScheduleResetTripId:String(order.tripId||''),
     lines:(order.lines||[]).map(line=>({...line,shiftOverride:false,prodShiftId:'',prodDate:'',prodTime:'',prodWorkShiftId:'',labelDate:'',labelTime:'',productionScheduleResetAt:stamp}))};
   const rule=rules.find(r=>String(r.id)===String(selection.ruleId)&&r.active!==false);
@@ -3063,7 +3094,7 @@ function scfTransferProduction(order,selection,rules=[]){
   return {...order,...timing,prodShiftAssignMode:'manual',productionScheduleResetAt:stamp,
     lines:(order.lines||[]).map(line=>({...line,...timing,shiftOverride:true,productionScheduleResetAt:stamp}))};
 }
-function DeliveryOrderTripModal({order,trips,trip,defaultDate,disabled,onConfirm,onClose,prodShiftRules=[],productionPlan={},prodShifts=[],customers=[],compactWidth=0}){
+function DeliveryOrderTripModal({order,trips,trip,defaultDate,disabled,onConfirm,onClose,prodShiftRules=[],productionPlan={},prodShifts=[],customers=[],compactWidth=0,initialLineKey=''}){
   const [date,setDate]=useState(manualTripDateToISO(trip?.deliveryDate||defaultDate));
   const [tripId,setTripId]=useState(String(trip?.id||''));
   const [saving,setSaving]=useState(false),[error,setError]=useState('');
@@ -3073,6 +3104,18 @@ function DeliveryOrderTripModal({order,trips,trip,defaultDate,disabled,onConfirm
   const [labelDate,setLabelDate]=useState(toIsoDate(productionPlan.labelDate||order.labelDate||order.lines?.[0]?.labelDate||order.deliveryDate));
   const [labelTime,setLabelTime]=useState(productionPlan.labelTime||order.labelTime||order.lines?.[0]?.labelTime||'');
   const rules=prodShiftRules.length?prodShiftRules:(typeof DEF_PROD_SHIFT_RULES==='undefined'?[]:DEF_PROD_SHIFT_RULES);
+  // V975: đơn ≥2 sản phẩm → chọn đổi ca SX cho cả đơn hay riêng từng sản phẩm.
+  const orderLines=order.lines||[],canSplitLines=orderLines.length>1&&!order.warehouseMerged;
+  const allLineKeys=orderLines.map((line,i)=>scfProductionLineKey(line,i));
+  const [lineScope,setLineScope]=useState(()=>canSplitLines&&initialLineKey&&allLineKeys.includes(initialLineKey)?[initialLineKey]:allLineKeys);
+  const linePlans=React.useMemo(()=>{
+    if(!canSplitLines)return {};
+    const result={};
+    try{(prodShiftPlansForOrder(order,prodShifts,rules)||[]).forEach(plan=>{result[scfProductionLineKey(plan.line,plan.index)]={prodDate:plan.prodDate||'',prodTime:plan.prodTime||'',prodWorkShiftId:plan.prodWorkShiftId||'',labelDate:plan.labelDate||'',labelTime:plan.labelTime||'',shiftName:plan.shift?.name||''};});}catch(_error){}
+    return result;
+  },[order,prodShifts,rules,canSplitLines]);
+  const wholeOrder=!canSplitLines||lineScope.length===allLineKeys.length;
+  const toggleLine=key=>{setLineScope(previous=>previous.includes(key)?previous.filter(item=>item!==key):allLineKeys.filter(item=>item===key||previous.includes(item)));setError('');};
   const currentRule=rules.find(rule=>String(rule.id)===String(productionPlan.prodWorkShiftId||order.prodWorkShiftId||''))||rules.find(rule=>rule.start===(productionPlan.prodTime||order.prodTime));
   const manualTiming=()=>{if(productionChoice==='keep'||productionChoice==='auto')setProductionChoice(currentRule?.id||'');};
   const productionLocked=!!trip&&(!!trip.driverDispatchedAt||['active','completion_pending','completed'].includes(trip.status));
@@ -3106,7 +3149,9 @@ function DeliveryOrderTripModal({order,trips,trip,defaultDate,disabled,onConfirm
     if(!date||!tripId||!options.some(t=>String(t.id)===String(tripId))){setError('Hãy chọn ngày chuyến và ca giao trong ngày đó.');return;}
     savingRef.current=true;setSaving(true);setError('');
     try{
-      const selection={mode:productionChoice==='keep'?'keep':productionChoice==='auto'?'auto':'manual',ruleId:productionChoice,prodDate:productionDate,labelDate,labelTime};
+      const selection={mode:productionChoice==='keep'?'keep':productionChoice==='auto'?'auto':'manual',ruleId:productionChoice,prodDate:productionDate,labelDate,labelTime,
+        ...(!wholeOrder?{lineIds:[...lineScope],linePlans}:{})};
+      if(!wholeOrder&&!lineScope.length)throw new Error('Hãy chọn ít nhất một sản phẩm để đổi ca SX.');
       if(selection.mode==='manual')scfTransferProduction(order,selection,rules);
       if(await onConfirm(tripId,selection))onClose();else setError('Chưa xác nhận được thay đổi. Hãy kiểm tra đồng bộ rồi bấm Lưu để thử lại.');
     }
@@ -3117,6 +3162,12 @@ function DeliveryOrderTripModal({order,trips,trip,defaultDate,disabled,onConfirm
     h('div',{className:'delivery-transfer-context',title:[order.pointName||order.customer||order.id,order.deliveryDate,order.deliveryTime,'Hiện tại: '+(trip?manualTripText(trip):'Chưa xếp chuyến')].filter(Boolean).join(' · ')},h('span',null,order.pointName||order.customer||order.id)),
     h(F,{label:compactWidth?'Ngày':'Ngày chuyến'},h('input',{type:'date','data-no-auto-picker':'1','aria-label':'Ngày chuyến mới',value:date,disabled:disabled||saving,onChange:e=>{setDate(e.target.value);setTripId('');setError('');}})),
     h(F,{label:compactWidth?'Ca giao':'Ca giao – Người giao'},h('select',{'aria-label':'Chuyến mới',title:'Ca giao – Người giao',value:options.some(t=>String(t.id)===tripId)?tripId:'',disabled:disabled||saving,onChange:e=>{setTripId(e.target.value);setError('');}},h('option',{value:''},options.length?'Chọn chuyến trong ngày':'Không có chuyến trong ngày'),options.map(t=>h('option',{key:t.id,value:String(t.id)},manualTripText(t))))),
+    canSplitLines&&h('div',{className:'delivery-transfer-lines',role:'group','aria-label':'Đổi ca SX cho sản phẩm'},
+      h('span',{className:'delivery-transfer-lines-label'},'Đổi ca SX cho'),
+      h('button',{type:'button',className:'delivery-transfer-line'+(wholeOrder?' on':''),'aria-pressed':wholeOrder,disabled:saving,onClick:()=>{setLineScope(allLineKeys);setError('');}},'Cả đơn'),
+      orderLines.map((line,i)=>{const key=allLineKeys[i],on=!wholeOrder&&lineScope.includes(key),plan=linePlans[key];return h('label',{key,className:'delivery-transfer-line'+(on?' on':''),title:[line.productName,plan?.prodDate,plan?.shiftName].filter(Boolean).join(' · ')},
+        h('input',{type:'checkbox',checked:on,disabled:saving,'aria-label':'Đổi ca SX riêng '+(line.productName||'sản phẩm '+(i+1)),onChange:()=>{if(wholeOrder){setLineScope([key]);setError('');}else toggleLine(key);}}),
+        h('b',null,line.productName||'Sản phẩm '+(i+1)),plan?.shiftName&&h('small',null,(mobileDeliveryDate(plan.prodDate)||'')+' · '+scfDeliveryShiftLabel(plan.shiftName)));})),
     h('div',{className:'delivery-transfer-production'},
       h('button',{type:'button',className:'delivery-trip-mode-switch','data-mode':productionEditMode,role:'switch','aria-label':'Xếp ca SX tự động','aria-checked':productionEditMode==='auto',title:productionEditMode==='auto'?'Tự động theo chuyến giao · Bấm chuyển BT để sửa':'Bằng tay · Bấm chuyển TĐ theo chuyến giao',disabled:disabled||saving||productionLocked,onClick:toggleProductionMode},productionEditMode==='auto'?'TĐ':'BT'),
 
@@ -3318,6 +3369,7 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
   const[summaryPrintTrip,setSummaryPrintTrip]=useState(null);
   const[driverEditTripId,setDriverEditTripId]=useState(''),[vehicleEditTripId,setVehicleEditTripId]=useState('');
   const[tripTransferOrderId,setTripTransferOrderId]=useState('');
+  const[tripTransferLineKey,setTripTransferLineKey]=useState('');
   const deliveryDrag=useRef(null);
   const [dragTarget,setDragTarget]=useState('');
   const[fDate,sfDate]=useState(_ti0);const[fDateTo,sfDateTo]=useState(_ti0);
@@ -3387,7 +3439,8 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
   const isAccounting=employeeDepartmentIncludes(currentUser,'Kế toán');
   const canWithdrawStartedOrder=isAdmin||isAccounting;
   const deliveryTableScroll=useRef(null);
-  const toggleOrderSchedule=id=>{setTripTransferOrderId(previous=>previous===String(id)?'':String(id));deliveryTableScroll.current?.scrollTo?.({left:0,behavior:'instant'});};
+  // V975: mở bảng chuyển chuyến + ca SX cho cả đơn, hoặc cho riêng một dòng sản phẩm (lineKey).
+  const toggleOrderSchedule=(id,lineKey='')=>{const same=tripTransferOrderId===String(id)&&tripTransferLineKey===String(lineKey||'');setTripTransferOrderId(same?'':String(id));setTripTransferLineKey(same?'':String(lineKey||''));deliveryTableScroll.current?.scrollTo?.({left:0,behavior:'instant'});};
   const columnWidthKey='scf_delivery_column_widths_v739_'+String(currentUser?.id||currentUser?.username||'guest');
   const [columnPreferences,setColumnPreferences]=useState(()=>({key:columnWidthKey,widths:scfDeliveryReadColumnWidths(columnWidthKey)}));
   const [tableViewportWidth,setTableViewportWidth]=useState(0);
@@ -4023,7 +4076,7 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
       scfTransferProduction(order,productionSelection,productionRules);
     }
     const requestedProduction=hasProductionChange?scfTransferProduction(order,productionSelection,productionRules):null;
-    let expectedProduction=!requestedProduction?undefined:productionSelection.mode==='auto'?{prodShiftAssignMode:'auto'}:
+    let expectedProduction=!requestedProduction||productionSelection?.lineIds?.length?undefined:productionSelection.mode==='auto'?{prodShiftAssignMode:'auto'}:
       {prodShiftAssignMode:'manual',prodWorkShiftId:requestedProduction.prodWorkShiftId,prodDate:requestedProduction.prodDate,prodTime:requestedProduction.prodTime,...(productionSelection.labelDate!==undefined?{labelDate:requestedProduction.labelDate,labelTime:requestedProduction.labelTime}:{})};
     if(hasProductionChange&&productionSelection.mode==='auto'&&!scfTripProductionPlan({...order,tripId:newTripId,prodShiftAssignMode:'auto',productionScheduleVersion:2},getProdShiftForOrder(orderContext(order),prodShifts||[],customers||[]),trips,productionRules)){
       window.showToast('Chuyến mới chưa có lịch ca SX phù hợp. Hãy chọn ca SX cụ thể.','warn');return false;
@@ -4032,6 +4085,8 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
       if(!hasProductionChange)return changed;
       let next=scfTransferProduction(changed,productionSelection,productionRules);
       if(productionSelection.mode==='auto')next=scfApplyAutomaticProduction(next,getProdShiftForOrder(orderContext(next),prodShifts||[],customers||[]),trips);
+      const lineNames=productionSelection.lineIds?.length?(changed.lines||[]).filter((line,i)=>productionSelection.lineIds.map(String).includes(scfProductionLineKey(line,i))).map(line=>line.productName||'Sản phẩm'):[];
+      if(lineNames.length){expectedProduction=undefined;return {...next,orderHistory:[...(next.orderHistory||[]),historyEntry('Đổi ca SX riêng từng sản phẩm',[lineNames.join(', ')+' → '+(productionSelection.mode==='auto'?'Tự động theo chuyến':'Ca SX: '+(productionRules.find(r=>String(r.id)===String(productionSelection.ruleId))?.name||'')+' · Ngày SX: '+vnDateFromISO(toIsoDate(productionSelection.prodDate))+(productionSelection.labelDate!==undefined?' · In tem: '+vnDateFromISO(toIsoDate(productionSelection.labelDate))+' '+productionSelection.labelTime:''))])]};}
       expectedProduction=productionSelection.mode==='auto'?{prodShiftAssignMode:'auto'}:{prodShiftAssignMode:'manual',prodWorkShiftId:next.prodWorkShiftId,prodDate:next.prodDate,prodTime:next.prodTime,...(productionSelection.labelDate!==undefined?{labelDate:next.labelDate,labelTime:next.labelTime}:{})};
       return {...next,orderHistory:[...(next.orderHistory||[]),historyEntry('Đổi ca SX khi chuyển chuyến',[productionSelection.mode==='auto'?'Ca SX: Tự động theo chuyến mới':'Ca SX: '+(productionRules.find(r=>String(r.id)===String(productionSelection.ruleId))?.name||'')+' · Ngày SX: '+next.prodDate+(productionSelection.labelDate!==undefined?' · In tem: '+next.labelDate+' '+next.labelTime:'')])]};
     };
@@ -5297,9 +5352,14 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
           const planRows=plansForDisplay.length
             ?plansForDisplay.map((plan,pi)=>({key:(plan.line?.id||'plan')+'_'+pi,plan,line:plan.line||ctx.lines?.[pi]||{},productName:plan.productName||plan.line?.productName||'Sản phẩm'}))
             :(ctx.lines||[]).map((line,pi)=>({key:(line.id||'line')+'_'+pi,plan:null,line,productName:line.productName||'Sản phẩm'}));
-          const productionShiftName=firstPlanForDisplay
-            ?h('span',{className:'badge delivery-production-shift-name',title:prodShiftMode==='manual'?'Ca SX chọn tay':'Ca SX tự động',style:{background:firstPlanForDisplay.shift.color,color:firstPlanForDisplay.shift.textColor,border:prodShiftMode==='manual'?'1px solid '+firstPlanForDisplay.shift.textColor:'1px dashed '+firstPlanForDisplay.shift.textColor}},scfDeliveryShiftLabel(firstPlanForDisplay.shift.name))
+          // V975/V976: đơn ≥2 dòng sản phẩm → luôn mỗi dòng một ô Ngày SX · Ca SX và Tem riêng (kể cả đang cùng ca);
+          // bấm ô dòng nào thì đổi riêng dòng đó. Đơn kho vận gộp: tách hiển thị theo dòng, bấm mở đổi cả đơn như cũ.
+          const splitProduction=plansForDisplay.length>1;
+          const productionLineKey=(row,pi)=>ctx.warehouseMerged?'':scfProductionLineKey(row.line,row.plan?.index??pi);
+          const shiftBadge=(plan,mode)=>plan?.shift
+            ?h('span',{className:'badge delivery-production-shift-name',title:mode==='manual'?'Ca SX chọn tay':'Ca SX tự động',style:{background:plan.shift.color,color:plan.shift.textColor,border:mode==='manual'?'1px solid '+plan.shift.textColor:'1px dashed '+plan.shift.textColor}},scfDeliveryShiftLabel(plan.shift.name))
             :h('span',{className:'delivery-table-text',style:{color:'var(--tx2)'}},'Chưa có ca phù hợp');
+          const productionShiftName=shiftBadge(firstPlanForDisplay,prodShiftMode);
           const displayRows=planRows.length?planRows:[{key:'empty',line:{},productName:'—',empty:true}];
           const orderRows=displayRows.map((row,pi)=>{
             const tone=toneForGroup(groupInfoForOrder(o)),baseFill=tone==='gray'?'#f2f2f2':tone==='unassigned'?'#fff4cb':'#a9d08e';
@@ -5337,8 +5397,9 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
                   bunQty:h('td',{key:'bunQty',className:'delivery-center-cell',style:coloredCell},goodsLine?h(DeliveryQuantityCell,{order:o,lineIndex,field:'bunQty',canEdit:canEditGoods,onSave:saveLineQuantity}):'')};})(),
               time:h('td',{key:'time',className:'delivery-center-cell',style:coloredCell},o.warehouseMerged?(row.line?.warehouseSourceDeliveryTime||ctx.deliveryTime||'—'):h(DeliveryGridCell,{order:o,lineIndex:null,field:'deliveryTime',canEdit:canEditMobileOrder&&!window.__SCF_ACCESS_CONTEXT?.readOnly&&!assignmentClosed&&(!assignmentStarted||canWithdrawStartedOrder),onSave:saveGridDeliveryTime})),
               note:h('td',{key:'note',className:'delivery-line-note-cell'},h('div',{className:'delivery-line-note-row'},h(DeliveryLineNoteCell,{order:o,lineIndex:row.empty?null:(o.lines||[]).includes(row.line)?o.lines.indexOf(row.line):row.plan?.index??pi,canEdit:canEditMobileOrder&&!window.__SCF_ACCESS_CONTEXT?.readOnly,onSave:saveLineNote}))),
-              production:pi===0&&h('td',{key:'production',rowSpan:displayRows.length,className:'delivery-center-cell delivery-production-cell'},h('button',{type:'button',className:'delivery-production-open delivery-schedule-inline','aria-label':'Chuyển chuyến + ca SX '+(ctx.pointName||ctx.id),title:[firstPlanForDisplay?.prodDate,firstPlanForDisplay?.shift?.name].filter(Boolean).join(' · '),onClick:()=>toggleOrderSchedule(o.id)},h('span',{className:'delivery-production-mode','data-mode':prodShiftMode},prodShiftMode==='manual'?'BT':'TĐ'),h('span',null,mobileDeliveryDate(firstPlanForDisplay?.prodDate)||'—'),h('span',{'aria-hidden':true},'·'),productionShiftName),productionData?.scheduleIssue&&h('small',{role:'alert'},productionData.scheduleIssue)),
-              label:pi===0&&h('td',{key:'label',rowSpan:displayRows.length,className:'delivery-center-cell delivery-label-cell'},h('button',{type:'button',className:'delivery-production-open delivery-schedule-inline','aria-label':'Chỉnh chuyến SX và tem '+(ctx.pointName||ctx.id),title:[firstPlanForDisplay?.labelDate,firstPlanForDisplay?.labelTime].filter(Boolean).join(' · '),onClick:()=>toggleOrderSchedule(o.id)},h('span',{className:'delivery-production-mode','data-mode':prodShiftMode},prodShiftMode==='manual'?'BT':'TĐ'),h('span',null,mobileDeliveryDate(firstPlanForDisplay?.labelDate)||'—'),h('span',{'aria-hidden':true},'·'),h('span',null,firstPlanForDisplay?.labelTime||'—'))),
+              production:splitProduction?(()=>{const plan=row.plan,mode=plan?.manual||row.line?.shiftOverride||prodShiftMode==='manual'?'manual':'auto',lineKey=productionLineKey(row,pi);return h('td',{key:'production',className:'delivery-center-cell delivery-production-cell delivery-production-line'},h('button',{type:'button',className:'delivery-production-open delivery-schedule-inline','aria-label':(ctx.warehouseMerged?'Chuyển chuyến + ca SX ':'Đổi ca SX riêng ')+(row.productName||'sản phẩm'),title:[row.productName,plan?.prodDate,plan?.shift?.name].filter(Boolean).join(' · '),onClick:()=>toggleOrderSchedule(o.id,lineKey)},h('span',{className:'delivery-production-mode','data-mode':mode},mode==='manual'?'BT':'TĐ'),h('span',null,mobileDeliveryDate(plan?.prodDate)||'—'),h('span',{'aria-hidden':true},'·'),shiftBadge(plan,mode)),pi===0&&productionData?.scheduleIssue&&h('small',{role:'alert'},productionData.scheduleIssue));})()
+                :pi===0&&h('td',{key:'production',rowSpan:displayRows.length,className:'delivery-center-cell delivery-production-cell'},h('button',{type:'button',className:'delivery-production-open delivery-schedule-inline','aria-label':'Chuyển chuyến + ca SX '+(ctx.pointName||ctx.id),title:[firstPlanForDisplay?.prodDate,firstPlanForDisplay?.shift?.name].filter(Boolean).join(' · '),onClick:()=>toggleOrderSchedule(o.id)},h('span',{className:'delivery-production-mode','data-mode':prodShiftMode},prodShiftMode==='manual'?'BT':'TĐ'),h('span',null,mobileDeliveryDate(firstPlanForDisplay?.prodDate)||'—'),h('span',{'aria-hidden':true},'·'),productionShiftName),productionData?.scheduleIssue&&h('small',{role:'alert'},productionData.scheduleIssue)),
+              label:(splitProduction||pi===0)&&(()=>{const plan=splitProduction?row.plan:firstPlanForDisplay,mode=splitProduction?(plan?.manual||row.line?.shiftOverride||prodShiftMode==='manual'?'manual':'auto'):prodShiftMode,lineKey=splitProduction?productionLineKey(row,pi):'';return h('td',{key:'label',rowSpan:splitProduction?1:displayRows.length,className:'delivery-center-cell delivery-label-cell'},h('button',{type:'button',className:'delivery-production-open delivery-schedule-inline','aria-label':'Chỉnh chuyến SX và tem '+(splitProduction?(row.productName||'sản phẩm'):(ctx.pointName||ctx.id)),title:[plan?.labelDate,plan?.labelTime].filter(Boolean).join(' · '),onClick:()=>toggleOrderSchedule(o.id,lineKey)},h('span',{className:'delivery-production-mode','data-mode':mode},mode==='manual'?'BT':'TĐ'),h('span',null,mobileDeliveryDate(plan?.labelDate)||'—'),h('span',{'aria-hidden':true},'·'),h('span',null,plan?.labelTime||'—')));})(),
               invoice:pi===0&&h('td',{key:'invoice',rowSpan:displayRows.length,className:'delivery-center-cell delivery-invoice-cell'},
                 String(o.invoiceImage||'').trim()
                   ?h('button',{className:'bi delivery-invoice-view',onClick:()=>setInvoiceView(o),title:'Xem ảnh hóa đơn','aria-label':'Xem ảnh hóa đơn'},h('i',{className:'ti ti-photo-check',style:{fontSize:15,color:'var(--pri)'}}))
@@ -5357,7 +5418,7 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
             };return visibleColumns.map(([key])=>cells[key]);})()
           );
           });
-          return [...orderRows,tripTransferOrderId===String(o.id)&&h('tr',{key:'transfer_'+o._rowKey,className:'delivery-transfer-row'},h('td',{colSpan:columnCount},h(DeliveryOrderTripModal,{key:String(o.id),compactWidth:transferPanelWidth,order:ctx,trips:tripOptions,trip:autoTrip,defaultDate:preferredTripDate||ctx.deliveryDate,disabled:!canEditMobileOrder||window.__SCF_ACCESS_CONTEXT?.readOnly||assignmentLocked||['done','cancelled'].includes(ctx.status),prodShiftRules,prodShifts,customers,productionPlan:productionDisplayForOrder(ctx).firstPlan||{},onConfirm:(tripId,production)=>assignTripManually(ctx,tripId,production),onClose:()=>setTripTransferOrderId('')}))),copyDraft?._inlineSourceKey===o._rowKey&&h(DeliveryInlineCopyRows,{key:copyDraft._draftKey,draft:copyDraft,customers,products,prodCats,detailColumnsHidden,productColumnWidth,layoutColumns:visibleColumns,canEdit:canEditMobileOrder&&!window.__SCF_ACCESS_CONTEXT?.readOnly,onSave:saveRecognizedInline,onClose:()=>setCopyDraft(null)})];
+          return [...orderRows,tripTransferOrderId===String(o.id)&&h('tr',{key:'transfer_'+o._rowKey,className:'delivery-transfer-row'},h('td',{colSpan:columnCount},h(DeliveryOrderTripModal,{key:String(o.id)+'|'+tripTransferLineKey,compactWidth:transferPanelWidth,order:ctx,trips:tripOptions,trip:autoTrip,defaultDate:preferredTripDate||ctx.deliveryDate,disabled:!canEditMobileOrder||window.__SCF_ACCESS_CONTEXT?.readOnly||assignmentLocked||['done','cancelled'].includes(ctx.status),prodShiftRules,prodShifts,customers,initialLineKey:tripTransferLineKey,productionPlan:(tripTransferLineKey&&(productionDisplayForOrder(ctx).plans||[]).find(plan=>scfProductionLineKey(plan.line,plan.index)===tripTransferLineKey))||productionDisplayForOrder(ctx).firstPlan||{},onConfirm:(tripId,production)=>assignTripManually(ctx,tripId,production),onClose:()=>{setTripTransferOrderId('');setTripTransferLineKey('');}}))),copyDraft?._inlineSourceKey===o._rowKey&&h(DeliveryInlineCopyRows,{key:copyDraft._draftKey,draft:copyDraft,customers,products,prodCats,detailColumnsHidden,productColumnWidth,layoutColumns:visibleColumns,canEdit:canEditMobileOrder&&!window.__SCF_ACCESS_CONTEXT?.readOnly,onSave:saveRecognizedInline,onClose:()=>setCopyDraft(null)})];
         }):h('tr',null,h('td',{colSpan:columnCount,className:'empty-st'},'Chưa có đơn giao hàng nào.')))
         )
       )
