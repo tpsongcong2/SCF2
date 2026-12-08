@@ -2704,9 +2704,9 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .dm-tbl-action-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:5px}
 .dm-tbl-action-row button{min-height:40px;padding:4px 3px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:3px;border-radius:8px}
 .dm-tbl .dm-ps-badge{margin-left:4px}
-/* V988: Hóa đơn tổng chuyến gọn hơn */
-.dm-total-invoice{padding:8px 10px;gap:4px}
+/* V988–V989: Hóa đơn tổng chuyến chỉ còn 3 nút */
+.dm-total-invoice{padding:6px 8px;gap:4px}
 .dm-total-invoice h3{font-size:14px;margin:0}
-.dm-total-invoice .dm-total-actions{margin-top:6px;gap:5px}
+.dm-total-invoice .dm-total-actions{margin:0;gap:5px}
 .dm-total-invoice .dm-total-actions button{min-height:36px;padding:4px 6px;font-size:12px}
 .dm-total-invoice>small{display:none}

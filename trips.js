@@ -1713,6 +1713,13 @@ function scfQuickSummaryDefaultDate(now=new Date(),today=fmtDate().split('/').re
   const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Bangkok',hour:'2-digit',hourCycle:'h23'}).format(now));
   return hour>=19?scfQuickSummaryShiftDate(today,1):today;
 }
+// V989: lái xe mở Chuyến giao hàng từ 19:00 thì mặc định ngày hôm sau (như Đơn tổng).
+function scfTripDefaultDate(user,today,now=new Date()){
+  const role=String(user?.role||'').trim().toLowerCase();
+  const driver=typeof scfIsDriverAccount==='function'?scfIsDriverAccount(user):role==='driver';
+  if(!driver||['admin','administrator'].includes(role)||(typeof employeeDepartmentIncludes==='function'&&employeeDepartmentIncludes(user,'Kế toán')))return today;
+  return scfQuickSummaryDefaultDate(now,today);
+}
 function scfQuickSummaryRelativeDate(offset){return scfQuickSummaryShiftDate(isoDate(),offset);}
 function scfSummaryShortTime(value){
   const date=new Date(value);if(!Number.isFinite(date.getTime()))return '';
@@ -2142,7 +2149,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
   const[inlineInvoiceSize,setInlineInvoiceSize]=useLS('scf_inline_invoice_size_'+String(currentUser?.id||''),'medium');
   const[driverInvoiceColumnPreference,setDriverInvoiceColumnPreference]=useLS('scf_trip_driver_invoice_column_v875_'+String(currentUser?.id||''),true);
   const invoiceSize=['small','medium','large'].includes(inlineInvoiceSize)?inlineInvoiceSize:'medium';
-  const _td1=fmtDate();const _ti1=_td1.split('/').reverse().join('-');const[fPeriod,sfPeriod]=useState('day');const[fDate,sfDate]=useState(_ti1);const[fMonth,sfMonth]=useState(_ti1.slice(0,7));const[fTrip,sfTrip]=useState('');const[fTripGroup,sfTripGroup]=useState('');const[fShift,sfShift]=useState('');const[fDriver,sfDriver]=useState('');const[fOrderState,sfOrderState]=useState('with');
+  const _td1=fmtDate();const _ti1=_td1.split('/').reverse().join('-');const[fPeriod,sfPeriod]=useState('day');const[fDate,sfDate]=useState(()=>scfTripDefaultDate(currentUser,_ti1));const[fMonth,sfMonth]=useState(_ti1.slice(0,7));const[fTrip,sfTrip]=useState('');const[fTripGroup,sfTripGroup]=useState('');const[fShift,sfShift]=useState('');const[fDriver,sfDriver]=useState('');const[fOrderState,sfOrderState]=useState('with');
   const[fCustomer,sfCustomer]=useState('');const[fPoint,sfPoint]=useState('');
   const isDriver=currentUser?.role==='driver'||employeeHasDepartment(currentUser,'Lái xe');
   const [driverPhone,setDriverPhone]=useState(()=>!!window.matchMedia?.('(max-width:768px)')?.matches);

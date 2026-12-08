@@ -49,7 +49,7 @@ function scfDriverViewAllowsClick(target){
 function DriverMobilePreview({currentUser,employees=[],trips=[],orders=[],products=[],prodCats=[],customers=[],shifts=[],company={}}){
   const isAdmin=['admin','administrator'].includes(String(currentUser?.role||'').toLowerCase());
   const allowed=isAdmin||(Array.isArray(currentUser?.permissions)&&currentUser.permissions.includes('driver-preview'));
-  const [mode,setMode]=useState('live'),[date,setDate]=useState(()=>String(fmtDate()).split('/').reverse().join('-')),[driverId,setDriverId]=useState(''),[tripId,setTripId]=useState('');
+  const [mode,setMode]=useState('live'),[date,setDate]=useState(()=>scfQuickSummaryDefaultDate()),[driverId,setDriverId]=useState(''),[tripId,setTripId]=useState('');
   const tripsView=React.useMemo(()=>typeof scfTripMembershipView==='function'?scfTripMembershipView(trips||[],orders||[]):(trips||[]),[trips,orders]);
   const drivers=React.useMemo(()=>scfDriverViewDrivers(employees,tripsView),[employees,tripsView]);
   const dateKey=String(date||'').replace(/-/g,'');

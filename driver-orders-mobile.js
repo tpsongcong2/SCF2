@@ -287,9 +287,10 @@ function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,
     list.forEach(order=>{
       const checked=doneOf(order),groups=scfDriverLineGroups(order),images=loading?[]:scfDriverPhotoList(order,'driver');
       const flat=groups.flatMap(group=>group.lines.map((item,gi)=>({...item,group,gi})));
-      const otherDay=!!order.deliveryDate&&!!tableTrip?.deliveryDate&&scfTripDateKey(order.deliveryDate)!==scfTripDateKey(tableTrip.deliveryDate);
       const fills=flat.map(item=>lineFill(order,item.line,item.group.time||order.deliveryTime||'',checked));
-      const orderFill=checked?'#a9d08e':otherDay||fills.some(fill=>fill!=='#ffffff'&&fill!=='#ffff00')?'#f4af86':'#ffffff';
+      // V989: tô như Đơn tổng — mỗi dòng sản phẩm một màu; ô gộp (tích/địa điểm/giờ) chỉ tô khi mọi dòng cùng màu, dòng vàng giữ vàng riêng ô sản phẩm.
+      const plainFills=fills.filter(fill=>fill!=='#ffff00');
+      const orderFill=checked?'#a9d08e':plainFills.length&&plainFills.every(fill=>fill===plainFills[0])?plainFills[0]:'#ffffff';
       const pointText=group=>order.warehouseMerged?(group.label||order.pointName||order.id):(order.pointName||order.customer||order.id);
       const rowClick=event=>{if(event.target?.closest?.('input,button'))return;if(loading)toggle(order,checked);else setActionOrderId(previous=>previous===String(order.id)?'':String(order.id));};
       const selected=!loading&&actionOrderId===String(order.id);
@@ -362,10 +363,10 @@ function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,
       setPsOrder(null);window.showToast?.('Đã tạo đơn PS trong chuyến, chờ kế toán duyệt. Có thể chụp / tải HĐ ở thẻ đơn.','success',8000);
     }catch(error){setError(error.message);}
   };
-  const invoiceTotal=()=>h('section',{className:'dm-panel dm-total-invoice'},h('div',{className:'dm-row'},h('h3',null,'Hóa đơn tổng chuyến'),h('small',null,summaryImages.length?summaryImages.length+' ảnh':'Chưa chụp')),trip.summaryInvoiceReviewStatus==='rejected'&&h('p',{className:'dm-error'},'HĐ tổng cần chụp lại: '+(trip.summaryInvoiceReviewReason||'Kế toán chưa duyệt ảnh')),h('div',{className:'dm-total-actions'},
-      h('button',{type:'button',className:'bp','data-scf-action':'write',disabled:!summaryAllowed,onClick:()=>photo('summary')},h('i',{className:'ti ti-camera'}),summaryImages.length?' Chụp thêm HĐ tổng':' Chụp HĐ tổng'),
+  const invoiceTotal=()=>h('section',{className:'dm-panel dm-total-invoice','aria-label':'Hóa đơn tổng chuyến'},trip.summaryInvoiceReviewStatus==='rejected'&&h('p',{className:'dm-error'},'HĐ tổng cần chụp lại: '+(trip.summaryInvoiceReviewReason||'Kế toán chưa duyệt ảnh')),h('div',{className:'dm-total-actions'},
+      h('button',{type:'button',className:'bp','data-scf-action':'write',disabled:!summaryAllowed,onClick:()=>photo('summary')},h('i',{className:'ti ti-camera'}),' Chụp HĐ tổng'),
       h('button',{type:'button','data-scf-action':'write',disabled:!summaryAllowed,'aria-label':'Tải ảnh hóa đơn tổng có sẵn',onClick:()=>photo('summary','','files')},h('i',{className:'ti ti-upload'}),' Tải HĐ tổng'),
-      h('button',{type:'button',className:'dm-ps-button'+(psOrderAllowed?'':' blocked'),'data-scf-action':'write',title:psBlockReason()||'Tạo đơn phát sinh trong chuyến',onClick:psGuarded(()=>{setError('');setPsOrder({pointKey:'',pointQuery:'',productId:'',productQuery:'',qty:'',note:''});})},h('i',{className:'ti ti-plus'}),' Đơn PS')),h('small',null,'Có thể chụp thêm ảnh đơn tổng · Tối đa 10 ảnh.'),summaryImages.length>0&&canMobileFeature(user,'tripInvoices')&&h('button',{type:'button','data-scf-action':'view',onClick:()=>viewPhotos(trip,'summary','Hóa đơn tổng chuyến')},'Xem ảnh hóa đơn tổng'));
+      h('button',{type:'button',className:'dm-ps-button'+(psOrderAllowed?'':' blocked'),'data-scf-action':'write',title:psBlockReason()||'Tạo đơn phát sinh trong chuyến',onClick:psGuarded(()=>{setError('');setPsOrder({pointKey:'',pointQuery:'',productId:'',productQuery:'',qty:'',note:''});})},h('i',{className:'ti ti-plus'}),' Đơn PS')),summaryImages.length>0&&canMobileFeature(user,'tripInvoices')&&h('button',{type:'button','data-scf-action':'view',onClick:()=>viewPhotos(trip,'summary','Hóa đơn tổng chuyến')},'Xem HĐ tổng · '+summaryImages.length+' ảnh'));
   return h('div',{className:'driver-mobile-page'},
     h('div',{className:'dm-body'},
       h('section',{className:'dm-panel dm-day-summary','aria-label':'Đơn tổng trong ngày'},
