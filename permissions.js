@@ -247,9 +247,13 @@ function scfMobileFallbackPage(user={}){
 }
 function scfMobileSummaryHost(user){return scfCanOpenUserPage(user,'welcome',{mobile:true})?'welcome':'mobile-home';}
 function MobileRestrictedHome(){return h('div',{className:'card'},h('h3',null,'Chức năng trên điện thoại'),h('p',null,'Chọn chức năng được cấp quyền từ thanh bên dưới. Nếu chưa có chức năng, hãy liên hệ quản trị viên.'));}
+function scfIsDriverAccount(user={}){
+  return String(user?.role||'').toLowerCase()==='driver'||(typeof employeeHasDepartment==='function'&&employeeHasDepartment(user,'Lái xe'))||String(user?.dept||'').includes('Lái xe');
+}
 function scfMobileStartTarget(user={}){
   const requested=String(user?.mobileStartPage==='deliverymobile'?'delivery':user?.mobileStartPage||'').trim();
-  if(!requested)return '';
+  // V984: lái xe chưa chọn màn hình đầu tiên → mở thẳng Chuyến giao hàng (nếu được quyền).
+  if(!requested)return scfIsDriverAccount(user)&&scfMobileStartOptions(user).some(([key])=>key==='trips')?'trips':'';
   return scfMobileStartOptions(user).some(([key])=>key===requested)?requested:scfMobileFallbackPage(user);
 }
 function MobilePermissionFields({employee,onChange,onStartPageChange,disabled=false}){

@@ -2627,7 +2627,7 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .driver-view-screen{border:2px dashed #9bb8a6;border-radius:14px;padding:10px;background:#f6faf7}
 .driver-view-label{font-size:11px;color:#55705f;font-weight:700;text-transform:uppercase;margin-bottom:6px}
 @media(max-width:480px){.driver-view-fields{grid-template-columns:1fr}}
-.driver-view-screen .driver-mobile-page button:not([data-view-allow]):not(.dm-steps button){opacity:.55;cursor:not-allowed}
+.driver-view-screen .driver-mobile-page button:not([data-view-allow]):not(.dm-steps button):not([data-view-allow] button){opacity:.55;cursor:not-allowed}
 /* V979: « » lùi/tiến ngày ở màn lái xe; trang xem chỉ còn ô chọn lái xe */
 .dm-date-step{display:flex;align-items:stretch;gap:4px;min-width:0}
 .dm-date-step input{flex:1 1 auto;min-width:0}
@@ -2656,3 +2656,6 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .dm-shift-row>.dm-tools{margin-top:0;flex:0 1 auto;gap:6px}
 .dm-shift-row>.dm-tools button{min-height:42px;flex:0 0 auto;padding:0 12px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .dm-shift-row>.dm-tools .dm-print-cycle{flex:0 0 48px;justify-content:center;padding:0}
+/* V982: lái xe chỉ in tem qua Wi-Fi trực tiếp XP420 */
+.dm-label-route{display:grid;gap:4px;padding:9px 11px;border:1px solid #1f6f4a;border-radius:8px;background:#e8f4ec;color:#174b38;font-size:13px;margin:8px 0}
+.dm-label-route.blocked{border-color:#f3a59e;background:#fff1f0;color:#9b1c13}

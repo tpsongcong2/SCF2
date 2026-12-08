@@ -1381,6 +1381,8 @@ function scfCompareTripImageTrips(a,b){
       ka.suffix.localeCompare(kb.suffix,'vi',{numeric:true})||String(a.id||'').localeCompare(String(b.id||''),'vi',{numeric:true});
 }
 function scfSortTripImageTrips(trips){
+  // V983: đơn tổng của 1 lái xe truyền sẵn thứ tự (_imageOrder = chuyến xuất phát trước xếp trước) → giữ nguyên.
+  if((trips||[]).length&&(trips||[]).every(trip=>Number.isFinite(trip?._imageOrder)))return [...trips].sort((a,b)=>a._imageOrder-b._imageOrder);
   return [...(trips||[])].sort(scfCompareTripImageTrips);
 }
 function scfTripImageEarlyOrder(trip,row){

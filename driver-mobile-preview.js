@@ -68,7 +68,7 @@ function DriverMobilePreview({currentUser,employees=[],trips=[],orders=[],produc
   const canPrint=typeof scfCanAccountingPrintLabels==='function'&&scfCanAccountingPrintLabels(currentUser);
   const [viewPrint,setViewPrint]=useState(null);
   const tripMembers=trip=>(orders||[]).filter(order=>order.status!=='cancelled'&&(order.tripId?String(order.tripId)===String(trip.id):order.tripAssignMode!=='manual'&&(trip.orderIds||[]).map(String).includes(String(order.id))));
-  const viewerPrint=canPrint?{labels:trip=>setViewPrint({kind:'labels',tripId:String(trip.id)}),summary:trip=>setViewPrint({kind:'summary',tripId:String(trip.id)}),delivery:trip=>setViewPrint({kind:'delivery',tripId:String(trip.id)})}:null;
+  const viewerPrint=canPrint?{viewer:currentUser,getLatest:()=>liveRef.current,labels:trip=>setViewPrint({kind:'labels',tripId:String(trip.id)}),summary:trip=>setViewPrint({kind:'summary',tripId:String(trip.id)}),delivery:trip=>setViewPrint({kind:'delivery',tripId:String(trip.id)})}:null;
   const printTrip=viewPrint?tripsView.find(trip=>String(trip.id)===viewPrint.tripId):null,printOrders=printTrip?tripMembers(printTrip):[];
   const closePrint=()=>setViewPrint(null);
   const printSummary=async(includeReport,portrait,mobilePrintRoute)=>{
