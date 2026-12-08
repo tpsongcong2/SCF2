@@ -120,7 +120,9 @@ function roleDefaults(role) {
 function canAccess(role, page, perms, dept='') {
   if(page==='deliverymobile')page='delivery';
   if(Array.isArray(perms)&&perms.includes('deliverymobile'))perms=[...new Set(perms.map(p=>p==='deliverymobile'?'delivery':p))];
-  if(['driver-preview','trip-settings'].includes(page))return ['admin','administrator'].includes(String(role||'').toLowerCase());
+  // V977: Xem giao diện lái xe — Admin, hoặc người được cấp quyền 'driver-preview' (vd kế toán).
+  if(page==='driver-preview')return ['admin','administrator'].includes(String(role||'').toLowerCase())||(Array.isArray(perms)&&perms.includes('driver-preview'));
+  if(page==='trip-settings')return ['admin','administrator'].includes(String(role||'').toLowerCase());
   if(['kpi4p','kpi4p_manage','kpi4p_approve','kpi4p_settings','payroll4p','payroll4p_approve'].includes(page))return ['admin','administrator'].includes(String(role||'').trim().toLowerCase());
   // Báo cáo sử dụng Supabase chứa thông tin hạ tầng và hạn mức của công ty.
   // Không cho quyền tùy chỉnh của nhân viên/quản lý mở trang này.
