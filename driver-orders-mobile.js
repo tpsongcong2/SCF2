@@ -154,8 +154,13 @@ function DriverBasketField({tripId,label,value,disabled,onSave}){
   useEffect(()=>{if(!focused.current)setDraft(value==null?'':String(value));},[tripId,value]);
   return h('label',{className:'dm-field'},label,h('input',{type:'number',min:0,step:1,inputMode:'numeric',value:draft,disabled,'aria-label':label,onFocus:()=>focused.current=true,onChange:event=>setDraft(event.target.value),onBlur:()=>{focused.current=false;if(draft!==String(value??''))onSave(draft);}}));
 }
-function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,company,user,setTrips,setOrders,date,onDateChange,tripId,onTripChange,onStart,onComplete,onSummary,onViewSummary,onPrintOrder,previewMode=false,viewOnly=false}){
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[editBase,setEditBase]=useState(null),[qtyDraft,setQtyDraft]=useState([]),[afterOrder,setAfterOrder]=useState(''),[printMode,setPrintMode]=useState(''),[printTool,setPrintTool]=useState(0),[summaryOpen,setSummaryOpen]=useState(false),[gallery,setGallery]=useState(null);
+function scfDriverShiftDate(iso,days){
+  const match=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!match)return iso;
+  const date=new Date(Date.UTC(+match[1],+match[2]-1,+match[3]+days));
+  return date.getUTCFullYear()+'-'+String(date.getUTCMonth()+1).padStart(2,'0')+'-'+String(date.getUTCDate()).padStart(2,'0');
+}
+function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,company,user,setTrips,setOrders,date,onDateChange,tripId,onTripChange,onStart,onComplete,onSummary,onViewSummary,onPrintOrder,previewMode=false,viewOnly=false,viewerPrint=null}){
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[editBase,setEditBase]=useState(null),[qtyDraft,setQtyDraft]=useState([]),[afterOrder,setAfterOrder]=useState(''),[printMode,setPrintMode]=useState(''),[printTool,setPrintTool]=useState(0),[summaryHidden,setSummaryHidden]=useState(false),[gallery,setGallery]=useState(null);
   const context=useRef(null),working=useRef(false),loadJobs=useRef(new Map()),photoSerial=useRef(0);
   const [loadDraft,setLoadDraft]=useState({});
   // V900: + Sản phẩm PS (trong khung SL giao) và + Đơn PS (cho chuyến), kế toán duyệt sau.
@@ -164,7 +169,13 @@ function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,
   const own=trips.filter(trip=>scfTripBelongsToDriver(trip,user)&&scfTripImageDispatched(trip));
   const todayTrips=own.filter(trip=>scfTripDateKey(trip.deliveryDate)===String(date||'').replace(/-/g,''));
   const trip=todayTrips.find(trip=>String(trip.id)===String(tripId))||todayTrips[0]||null;
-  useEffect(()=>{setPrintTool(0);setPrintMode('');setSummaryOpen(false);},[trip?.id]);
+  useEffect(()=>{setPrintTool(0);setPrintMode('');},[trip?.id]);
+  // V980: ① Đơn tổng cả ngày ở trên (giống màn Đơn tổng, có « ngày », nhãn Cập nhật, nút Ẩn); ② Xếp hàng ở dưới.
+  // V981: mỗi lần mở chuyến giao hàng, Đơn tổng mặc định hiện; lái xe tự bấm Ẩn khi xếp hàng.
+  const toggleDaySummary=()=>setSummaryHidden(hidden=>!hidden);
+  const dayOrderKey=JSON.stringify(todayTrips.map(row=>[row.id,row.status,row.orderIds,row.updatedAt||'',(orders||[]).filter(order=>String(order.tripId||'')===String(row.id)||(row.orderIds||[]).map(String).includes(String(order.id))).map(order=>[order.id,order.status,order.deliveryTime,order.note,order.lines])]));
+  const dayStamp=React.useMemo(()=>new Date(),[dayOrderKey]);
+  const dayStampText=String(dayStamp.getHours()).padStart(2,'0')+':'+String(dayStamp.getMinutes()).padStart(2,'0')+' '+String(dayStamp.getDate()).padStart(2,'0')+'/'+String(dayStamp.getMonth()+1).padStart(2,'0');
   const members=trip?sortTripOrdersByDeliveryOrder(trip,scfDriverWorkflowMembers(trip,orders),customers).map(o=>{const draft=loadDraft[o.id];if(!draft)return o;return {...o,...('load' in draft?{driverLoadedAt:draft.load?'Đang lưu':''}:{}),...('delivered' in draft?{driverDeliveredAt:draft.delivered?'Đang lưu':''}:{}),...('noInvoice' in draft?{driverNoInvoiceAt:draft.noInvoice?'Đang lưu':''}:{})};}):[];
   const returned=!!trip?.driverReturnedAt,submitted=['completion_pending','completed'].includes(trip?.status),retry=submitted&&(trip?.summaryInvoiceReviewStatus==='rejected'||members.some(order=>order.driverInvoiceReviewStatus==='rejected'));
   const workflowRequired=scfDriverWorkflowRequired();
@@ -174,6 +185,8 @@ function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,
   const actualPhase=!trip?0:trip.status==='completed'?4:pendingEditable?3:trip.status==='active'||retry?returned||retry?3:2:trip.driverAcceptedAt?1:0;
   const phase=!workflowRequired&&workflowTab!==null&&!submitted?(workflowTab===2?(returned?3:2):workflowTab):actualPhase;
   const canWrite=!!trip&&!busy&&(!submitted||pendingEditable)&&canTripAction(user,'driverWorkflow')&&canMobileFeature(user,'tripUpdate')&&!window.__SCF_ACCESS_CONTEXT?.readOnly&&!viewOnly;
+  // V978: trang Xem giao diện lái xe vẫn có nút >> — người xem (Admin/kế toán có quyền in) in bằng quyền của chính họ.
+  const printToolsAllowed=viewOnly?!!viewerPrint:canMobileFeature(user,'tripPrint');
   const fmt=value=>Number(value||0).toLocaleString('vi-VN',{maximumFractionDigits:2});
   // V901: bỏ bước "1. Nhận đơn" — mở chuyến đã giao cho mình là tự ghi nhận đã nhận đơn, vào thẳng Kiểm & xếp.
   const autoReceive=()=>{if(trip&&trip.status==='assigned'&&!trip.driverAcceptedAt&&canWrite)try{execute('receive');}catch(error){}};
@@ -285,19 +298,27 @@ function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,
       h('button',{type:'button','data-scf-action':'write',disabled:!summaryAllowed,'aria-label':'Tải ảnh hóa đơn tổng có sẵn',onClick:()=>photo('summary','','files')},h('i',{className:'ti ti-upload'}),' Tải HĐ tổng'),
       h('button',{type:'button',className:'dm-ps-button'+(psOrderAllowed?'':' blocked'),'data-scf-action':'write',title:psBlockReason()||'Tạo đơn phát sinh trong chuyến',onClick:psGuarded(()=>{setError('');setPsOrder({pointKey:'',pointQuery:'',productId:'',productQuery:'',qty:'',note:''});})},h('i',{className:'ti ti-plus'}),' Đơn PS')),h('small',null,'Có thể chụp thêm ảnh đơn tổng · Tối đa 10 ảnh.'),summaryImages.length>0&&canMobileFeature(user,'tripInvoices')&&h('button',{type:'button','data-scf-action':'view',onClick:()=>viewPhotos(trip,'summary','Hóa đơn tổng chuyến')},'Xem ảnh hóa đơn tổng'));
   return h('div',{className:'driver-mobile-page'},
-    h('div',{className:'dm-body'},h('label',{className:'dm-field'},'Ngày chuyến',h('input',{type:'date',value:date,disabled:busy,onChange:event=>{onDateChange(event.target.value);onTripChange('');}})),
-      h('label',{className:'dm-field'},'Ca giao',h('select',{'aria-label':'Chuyến của tôi',value:trip?.id||'',disabled:busy,onChange:event=>{setError('');onTripChange(event.target.value);}},!todayTrips.length&&h('option',{value:''},'Không có chuyến được giao trong ngày'),todayTrips.map(row=>h('option',{key:row.id,value:row.id},(row.shiftName||row.id)+' · '+(row.status==='active'?'Đang giao':row.status==='completion_pending'?'Chờ kế toán':row.status==='completed'?'Đã hoàn thành':row.driverAcceptedAt?'Đang xếp':'Chờ nhận'))))),
-      !trip?h('section',{className:'dm-panel'},'Chỉ hiển thị chuyến đã giao cho đúng tài khoản của bạn.'):h(React.Fragment,null,
-        h('section',{className:'dm-panel'},h('div',{className:'dm-row'},h('h3',null,trip.shiftName||trip.id),h('small',null,['Đang xếp xe','Đang xếp xe','Đang giao','Khi về','Chờ kế toán'][phase])),h('p',null,members.length+' đơn · '+fmt(members.reduce((sum,order)=>sum+weight(order),0))+' kg đặt'),
-          // V977: Đơn tổng bấm là hiện ảnh ngay dưới thẻ chuyến, bấm lần nữa thì ẩn. Nút >> xoay: In tem → In đơn tổng → In phiếu → ẩn.
-          h('div',{className:'dm-tools'},canMobileFeature(user,'tripSummary')&&h('button',{type:'button','data-scf-action':'view','data-view-allow':'1',className:summaryOpen?'dm-summary-toggle on':'dm-summary-toggle','aria-pressed':summaryOpen,'aria-label':summaryOpen?'Ẩn đơn tổng':'Xem đơn tổng',onClick:()=>setSummaryOpen(open=>!open)},h('i',{className:'ti ti-file-search'}),' Đơn tổng',summaryOpen?' ▲':''),
-            !viewOnly&&canMobileFeature(user,'tripPrint')&&printTool===1&&h('button',{type:'button',className:'dm-print-tool','data-scf-action':'view',onClick:()=>setPrintMode('labels')},h('i',{className:'ti ti-tags'}),' In tem'),
-            !viewOnly&&canMobileFeature(user,'tripPrint')&&printTool===2&&h('button',{type:'button',className:'dm-print-tool','data-scf-action':'view',onClick:()=>{setPrintMode('');onSummary?.(trip);}},h('i',{className:'ti ti-printer'}),' In đơn tổng'),
-            !viewOnly&&canMobileFeature(user,'tripPrint')&&printTool===3&&h('button',{type:'button',className:'dm-print-tool','data-scf-action':'view',onClick:()=>setPrintMode('delivery')},h('i',{className:'ti ti-file-text'}),' In phiếu'),
-            !viewOnly&&canMobileFeature(user,'tripPrint')&&h('button',{type:'button',className:'dm-print-cycle','data-scf-action':'view','aria-label':printTool===0?'Hiện nút In tem':printTool===1?'Hiện nút In đơn tổng':printTool===2?'Hiện nút In phiếu':'Ẩn nút in',onClick:()=>{setPrintMode('');setPrintTool(value=>(value+1)%4);}},printTool===0?'>>':printTool===3?'<<':'>'))),
-        summaryOpen&&canMobileFeature(user,'tripSummary')&&h('section',{className:'dm-panel dm-summary-inline','aria-label':'Ảnh đơn tổng chuyến'},typeof TripSummaryImage==='function'
-          ?h(TripSummaryImage,{trips:[trip],orders,products,customers,prodCats,title:'ĐƠN TỔNG CHUYẾN — '+(trip.shiftName||'')+' · '+(trip.deliveryDate||''),filename:'Don-tong-'+String(trip.deliveryDate||'').replaceAll('/','-')+'.png',bare:true,keepPrevious:true})
+    h('div',{className:'dm-body'},
+      h('section',{className:'dm-panel dm-day-summary','aria-label':'Đơn tổng trong ngày'},
+        h('div',{className:'dm-day-bar'},
+          h('button',{type:'button','data-view-allow':'1','aria-label':'Lùi 1 ngày',disabled:busy||!date,onClick:()=>{onDateChange(scfDriverShiftDate(date,-1));onTripChange('');}},'«'),
+          h('input',{type:'date','aria-label':'Ngày chuyến',value:date,disabled:busy,onChange:event=>{onDateChange(event.target.value);onTripChange('');}}),
+          h('button',{type:'button','data-view-allow':'1','aria-label':'Tiến 1 ngày',disabled:busy||!date,onClick:()=>{onDateChange(scfDriverShiftDate(date,1));onTripChange('');}},'»'),
+          canMobileFeature(user,'tripSummary')&&todayTrips.length>0&&h('button',{type:'button',className:'dm-day-hide','data-view-allow':'1','aria-pressed':summaryHidden,'aria-label':summaryHidden?'Hiện đơn tổng':'Ẩn đơn tổng',onClick:toggleDaySummary},h('i',{className:'ti '+(summaryHidden?'ti-eye':'ti-eye-off'),'aria-hidden':true}),summaryHidden?' Đơn tổng':' Ẩn')),
+        canMobileFeature(user,'tripSummary')&&!summaryHidden&&todayTrips.length>0&&(typeof TripSummaryImage==='function'
+          ?h(TripSummaryImage,{trips:todayTrips,orders,products,customers,prodCats,title:'ĐƠN TỔNG — '+(user?.name||'')+' · '+(todayTrips[0]?.deliveryDate||''),filename:'Don-tong-'+String(todayTrips[0]?.deliveryDate||'').replaceAll('/','-')+'.png',bare:true,keepPrevious:true,drawTitle:false},h('span',{className:'summary-cache-updated',role:'status'},'Cập nhật '+dayStampText))
           :h('p',null,'Chưa tải được ảnh đơn tổng. Hãy tải lại ứng dụng.')),
+        !todayTrips.length&&h('p',{className:'dm-day-empty'},'Không có chuyến được giao trong ngày.')),
+      h('h3',{className:'dm-section-title'},'Xếp hàng'),
+      // V981: Ca giao và nút >> cùng 1 dòng; bỏ dòng tên chuyến / số đơn / kg.
+      h('div',{className:'dm-shift-row'},
+  h('label',{className:'dm-field dm-shift-field'},'Ca giao',h('select',{'aria-label':'Chuyến của tôi',value:trip?.id||'',disabled:busy,onChange:event=>{setError('');onTripChange(event.target.value);}},!todayTrips.length&&h('option',{value:''},'Không có chuyến được giao trong ngày'),todayTrips.map(row=>h('option',{key:row.id,value:row.id},(row.shiftName||row.id)+' · '+(row.status==='active'?'Đang giao':row.status==='completion_pending'?'Chờ kế toán':row.status==='completed'?'Đã hoàn thành':row.driverAcceptedAt?'Đang xếp':'Chờ nhận'))))),
+        trip&&h('div',{className:'dm-tools'},
+            printToolsAllowed&&printTool===1&&h('button',{type:'button',className:'dm-print-tool','data-scf-action':'view','data-view-allow':'1',onClick:()=>viewOnly?viewerPrint.labels(trip):setPrintMode('labels')},h('i',{className:'ti ti-tags'}),' In tem'),
+            printToolsAllowed&&printTool===2&&h('button',{type:'button',className:'dm-print-tool','data-scf-action':'view','data-view-allow':'1',onClick:()=>{setPrintMode('');if(viewOnly)viewerPrint.summary(trip);else onSummary?.(trip);}},h('i',{className:'ti ti-printer'}),' In đơn tổng'),
+            printToolsAllowed&&printTool===3&&h('button',{type:'button',className:'dm-print-tool','data-scf-action':'view','data-view-allow':'1',onClick:()=>viewOnly?viewerPrint.delivery(trip):setPrintMode('delivery')},h('i',{className:'ti ti-file-text'}),' In phiếu'),
+            printToolsAllowed&&h('button',{type:'button',className:'dm-print-cycle','data-scf-action':'view','data-view-allow':'1','aria-label':printTool===0?'Hiện nút In tem':printTool===1?'Hiện nút In đơn tổng':printTool===2?'Hiện nút In phiếu':'Ẩn nút in',onClick:()=>{setPrintMode('');setPrintTool(value=>(value+1)%4);}},printTool===0?'>>':printTool===3?'<<':'>'))),
+      !trip?h('section',{className:'dm-panel'},'Chỉ hiển thị chuyến đã giao cho đúng tài khoản của bạn.'):h(React.Fragment,null,
         h('div',{className:'dm-steps'},['Kiểm & xếp','Giao & về'].map((label,index)=>h(workflowRequired?'span':'button',{key:label,type:workflowRequired?undefined:'button',className:(phase<=1?0:1)===index?'on':'',disabled:!workflowRequired&&(busy||submitted),onClick:workflowRequired?undefined:()=>{setWorkflowTab(index+1);setError('');},'aria-label':workflowRequired?undefined:'Mở phần '+label},(index+1)+'. '+label))),
         (phase===0||phase===1)&&h(React.Fragment,null,h('h3',null,'Kiểm hàng trước khi giao · '+loaded.length+'/'+members.length),
           [...loaded,...members.filter(order=>!order.driverLoadedAt)].map(order=>orderCard(order,true)),

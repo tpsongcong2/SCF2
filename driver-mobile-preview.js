@@ -56,7 +56,6 @@ function DriverMobilePreview({currentUser,employees=[],trips=[],orders=[],produc
   const counts=React.useMemo(()=>new Map(drivers.map(driver=>[String(driver.id),scfDriverViewTripCount(tripsView,driver,dateKey)])),[drivers,tripsView,dateKey]);
   const busyDrivers=drivers.filter(driver=>counts.get(String(driver.id))>0).sort((a,b)=>counts.get(String(b.id))-counts.get(String(a.id)));
   const driver=drivers.find(row=>String(row.id)===String(driverId))||busyDrivers[0]||drivers[0]||null;
-  if(!allowed)return h('div',{className:'card'},'Bạn chưa được cấp quyền Xem giao diện lái xe.');
   const pick=id=>{setDriverId(String(id));setTripId('');};
   const blockClick=event=>{
     if(scfDriverViewAllowsClick(event.target))return;
@@ -64,23 +63,34 @@ function DriverMobilePreview({currentUser,employees=[],trips=[],orders=[],produc
     window.showToast?.('Đang ở chế độ chỉ xem — không thao tác thay lái xe.','info',2500);
   };
   const noop=()=>{};
+  // V978: in từ trang xem — dùng quyền in của người đang xem (như in ở Đơn hàng kế toán), không mạo danh lái xe.
+  const liveRef=React.useRef(null);liveRef.current={user:currentUser,trips:tripsView,orders,products};
+  const canPrint=typeof scfCanAccountingPrintLabels==='function'&&scfCanAccountingPrintLabels(currentUser);
+  const [viewPrint,setViewPrint]=useState(null);
+  const tripMembers=trip=>(orders||[]).filter(order=>order.status!=='cancelled'&&(order.tripId?String(order.tripId)===String(trip.id):order.tripAssignMode!=='manual'&&(trip.orderIds||[]).map(String).includes(String(order.id))));
+  const viewerPrint=canPrint?{labels:trip=>setViewPrint({kind:'labels',tripId:String(trip.id)}),summary:trip=>setViewPrint({kind:'summary',tripId:String(trip.id)}),delivery:trip=>setViewPrint({kind:'delivery',tripId:String(trip.id)})}:null;
+  const printTrip=viewPrint?tripsView.find(trip=>String(trip.id)===viewPrint.tripId):null,printOrders=printTrip?tripMembers(printTrip):[];
+  const closePrint=()=>setViewPrint(null);
+  const printSummary=async(includeReport,portrait,mobilePrintRoute)=>{
+    try{
+      const snapshot=()=>{const live=liveRef.current,access=window.__SCF_ACCESS_CONTEXT;if(String(live.user?.id)!==String(currentUser?.id)||access?.readOnly||!scfCanAccountingPrintLabels(live.user))throw Error('Bạn chưa được cấp quyền in.');const trip=live.trips.find(row=>String(row.id)===String(viewPrint?.tripId));if(!trip||trip.status==='cancelled')throw Error('Chuyến không còn hợp lệ.');return {trip,members:tripMembers(trip)};};
+      const data=snapshot(),stamp=JSON.stringify([data.trip,data.members]),validate=()=>{const next=snapshot();if(JSON.stringify([next.trip,next.members])!==stamp)throw Error('Đơn hoặc chuyến vừa thay đổi. Mở lại để in đúng dữ liệu.');};
+      const html=scfA4OrientationHtml(scfTripSummaryPrintHtml(data.trip,data.members,products,customers,shifts,includeReport),portrait);
+      await scfQueueA4Print(html,{mobilePrintRoute,title:'Đơn tổng chuyến · '+data.trip.deliveryDate+' · '+(data.trip.shiftName||''),beforeEnqueue:validate,tripContext:{tripId:data.trip.id,orderIds:data.members.map(order=>String(order.id)),mode:'summary',accountingPrint:true}});
+      closePrint();window.showToast?.('Đã gửi đơn tổng chuyến tới máy in.','success');
+    }catch(error){window.showToast?.(error.message||'Chưa in được đơn tổng chuyến.','error');}
+  };
+  if(!allowed)return h('div',{className:'card'},'Bạn chưa được cấp quyền Xem giao diện lái xe.');
   return h('div',{className:'driver-view-page'},
     h('section',{className:'card driver-view-pick'},
-      h('div',{className:'driver-view-head'},h('b',null,'Xem giao diện lái xe'),
-        h('button',{type:'button',className:'bs',onClick:()=>setMode(value=>value==='sample'?'live':'sample')},mode==='sample'?'Về dữ liệu thật':'Trải nghiệm dữ liệu mẫu')),
-      mode==='live'&&h(React.Fragment,null,
-        h('div',{className:'driver-view-fields'},
-          h('label',{className:'dm-field'},'Lái xe',h('select',{'aria-label':'Chọn lái xe',value:driver?String(driver.id):'',onChange:event=>pick(event.target.value)},
-            !drivers.length&&h('option',{value:''},'Chưa có lái xe'),
-            drivers.map(row=>h('option',{key:row.id,value:String(row.id)},(row.fromTrip?'':row.id+' · ')+row.name+(counts.get(String(row.id))?' · '+counts.get(String(row.id))+' chuyến':''))))),
-          h('label',{className:'dm-field'},'Ngày',h('input',{type:'date','aria-label':'Ngày chuyến',value:date,onChange:event=>{setDate(event.target.value);setTripId('');}}))),
-        busyDrivers.length>0&&h('div',{className:'driver-view-chips'},busyDrivers.map(row=>h('button',{type:'button',key:row.id,className:'driver-view-chip'+(driver&&String(driver.id)===String(row.id)?' on':''),'aria-pressed':!!driver&&String(driver.id)===String(row.id),onClick:()=>pick(row.id)},row.name+' · '+counts.get(String(row.id))+' chuyến'))),
-        !busyDrivers.length&&h('p',{className:'driver-view-note'},'Ngày này chưa có chuyến nào đã giao cho lái xe.'),
-        h('div',{className:'driver-view-readonly'},h('i',{className:'ti ti-eye','aria-hidden':true}),' Chỉ xem — thấy đúng như màn hình lái xe, không bấm thay lái xe')),
-      mode==='sample'&&h('p',{className:'driver-view-note'},'Dữ liệu mẫu để tập huấn. Thao tác chỉ chạy tại đây; không đổi chuyến, không tải ảnh hoặc gửi máy in thật.')),
-    mode==='sample'?h(DriverSamplePreview,{currentUser})
-    :driver?h('div',{className:'driver-view-screen',onClickCapture:blockClick},
-      h('div',{className:'driver-view-label'},'Màn hình của '+driver.name+' (dữ liệu thật)'),
-      h(DriverOrdersMobile,{key:String(driver.id),trips:tripsView,orders,products,prodCats,customers,shifts,company,user:driver,setTrips:noop,setOrders:noop,date,onDateChange:value=>{setDate(value);setTripId('');},tripId,onTripChange:setTripId,onStart:noop,onComplete:noop,onSummary:noop,onViewSummary:noop,viewOnly:true}))
+      // V979: chỉ chọn lái xe (bỏ tiêu đề và nút trải nghiệm dữ liệu mẫu); ngày và chuyến chọn ngay trong màn hình lái xe bên dưới.
+      h('label',{className:'dm-field'},'Lái xe',h('select',{'aria-label':'Chọn lái xe',value:driver?String(driver.id):'',onChange:event=>pick(event.target.value)},
+        !drivers.length&&h('option',{value:''},'Chưa có lái xe'),
+        drivers.map(row=>h('option',{key:row.id,value:String(row.id)},(row.fromTrip?'':row.id+' · ')+row.name))))),
+    driver?h(React.Fragment,null,h('div',{className:'driver-view-screen',onClickCapture:blockClick},
+      h(DriverOrdersMobile,{key:String(driver.id),trips:tripsView,orders,products,prodCats,customers,shifts,company,user:driver,setTrips:noop,setOrders:noop,date,onDateChange:value=>{setDate(value);setTripId('');},tripId,onTripChange:setTripId,onStart:noop,onComplete:noop,onSummary:noop,onViewSummary:noop,viewOnly:true,viewerPrint})),
+      printTrip&&viewPrint.kind==='summary'&&h(TripSummaryPrintOptions,{key:'s'+printTrip.id,trip:printTrip,onPrint:printSummary,onClose:closePrint}),
+      printTrip&&viewPrint.kind==='delivery'&&h(PrintByCustomerModal,{key:'d'+printTrip.id,orders:printOrders,selectionOnly:true,customers,products,company,trips:tripsView,currentUser,getLatest:()=>liveRef.current,onClose:closePrint}),
+      printTrip&&viewPrint.kind==='labels'&&h(PrintLabelsMultiModal,{key:'l'+printTrip.id,orders:printOrders,selectionOnly:true,customers,products,trips:tripsView,onClose:closePrint,onPrint:async(items,mode,printOptions={})=>{await scfAccountingPrintOrderLabels({selectedOrders:items,products,customers,trips:tripsView,mode,currentUser,getLatest:()=>liveRef.current,...printOptions});window.showToast?.('Đã gửi tem tới máy in.','success');}}))
     :h('div',{className:'card'},'Chưa có lái xe để xem.'));
 }

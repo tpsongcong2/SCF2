@@ -2628,3 +2628,31 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .driver-view-label{font-size:11px;color:#55705f;font-weight:700;text-transform:uppercase;margin-bottom:6px}
 @media(max-width:480px){.driver-view-fields{grid-template-columns:1fr}}
 .driver-view-screen .driver-mobile-page button:not([data-view-allow]):not(.dm-steps button){opacity:.55;cursor:not-allowed}
+/* V979: « » lùi/tiến ngày ở màn lái xe; trang xem chỉ còn ô chọn lái xe */
+.dm-date-step{display:flex;align-items:stretch;gap:4px;min-width:0}
+.dm-date-step input{flex:1 1 auto;min-width:0}
+.dm-date-step button{flex:0 0 32px;min-height:0;padding:0;font-size:18px;font-weight:800;line-height:1;border:1px solid #b9cfc3;border-radius:8px;background:#fff;color:#1f6f4a}
+.driver-view-pick .driver-view-head{margin-bottom:4px}.driver-view-pick>.dm-field{margin-top:4px}
+.dm-body>.dm-date-field:first-child{grid-column:auto;min-width:0}
+.driver-mobile-page .dm-body>.dm-date-field input{min-width:0;padding:8px 4px;font-size:14px}
+.dm-body:has(>.dm-date-field){grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+.dm-date-step{gap:3px}.dm-date-step button{flex-basis:28px}
+.driver-mobile-page .dm-body>.dm-date-field input{padding:8px 2px 8px 4px;font-size:13.5px}
+.driver-view-pick{padding:10px 12px}
+/* V980: màn lái xe — ① Đơn tổng cả ngày ở trên (« ngày », Ẩn/Hiện, nhãn Cập nhật), ② Xếp hàng ở dưới */
+.dm-day-summary{padding:8px}
+.dm-day-bar{display:flex;align-items:stretch;gap:5px}
+.dm-day-bar input{flex:1 1 auto;min-width:0;text-align:center;font-weight:700;padding:8px 4px}
+.dm-day-bar>button{flex:0 0 36px;min-height:0;padding:0;font-size:18px;font-weight:800;line-height:1;border:1px solid #b9cfc3;border-radius:8px;background:#fff;color:#1f6f4a}
+.dm-day-bar>.dm-day-hide{flex:0 0 auto;padding:0 10px;font-size:13px;display:inline-flex;align-items:center;gap:4px}
+.dm-day-summary .scf-summary-auto-image{margin-top:8px}
+.dm-day-empty{margin:8px 2px 0;font-size:13px;color:var(--tx2)}
+.dm-body>.dm-shift-field{grid-column:1/-1}
+.dm-section-title{margin:4px 2px -4px;font-size:15px;color:var(--pri3,#1d4d33)}
+.dm-tools{justify-content:flex-end}.dm-tools .dm-print-tool{flex:1}
+/* V981: Ca giao + nút in cùng 1 dòng */
+.dm-shift-row{display:flex;align-items:flex-end;gap:8px;min-width:0}
+.dm-shift-row>.dm-shift-field{flex:1 1 auto;min-width:0}
+.dm-shift-row>.dm-tools{margin-top:0;flex:0 1 auto;gap:6px}
+.dm-shift-row>.dm-tools button{min-height:42px;flex:0 0 auto;padding:0 12px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.dm-shift-row>.dm-tools .dm-print-cycle{flex:0 0 48px;justify-content:center;padding:0}
