@@ -2659,3 +2659,54 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 /* V982: lái xe chỉ in tem qua Wi-Fi trực tiếp XP420 */
 .dm-label-route{display:grid;gap:4px;padding:9px 11px;border:1px solid #1f6f4a;border-radius:8px;background:#e8f4ec;color:#174b38;font-size:13px;margin:8px 0}
 .dm-label-route.blocked{border-color:#f3a59e;background:#fff1f0;color:#9b1c13}
+/* V985: ảnh đơn tổng của lái xe rộng hết khung (bớt lề hai bên) */
+.dm-day-summary{padding:8px 4px}
+.dm-day-summary .dm-day-bar{padding:0 4px}
+.dm-day-summary .scf-summary-auto-image .trip-summary-quick-image{width:100%!important;margin:0!important}
+.driver-view-screen{padding:6px 4px}
+@media(max-width:480px){.driver-mobile-page .dm-body{padding-left:0;padding-right:0}}
+/* V987: máy tính — thanh menu của lái xe hiện ngay dưới màn lái xe trong trang Xem giao diện lái xe */
+@media(min-width:769px){
+  .driver-view-nav{position:sticky;bottom:0;z-index:30;margin-top:10px}
+  .driver-view-nav .mobile-nav{display:grid;gap:4px;min-height:58px;padding:5px 8px;background:#fff;border:1px solid var(--bd);border-radius:12px;box-shadow:0 -4px 14px rgba(18,60,45,.08)}
+  .driver-view-nav .mobile-nav-btn{height:46px;min-width:0;border:0;background:transparent;color:var(--tx2);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:11px;font-weight:700;cursor:pointer}
+  .driver-view-nav .mobile-nav-btn i{font-size:22px}
+  .driver-view-nav .mobile-nav-btn.on{background:#e3f2ea;color:#1f6f4a}
+  .driver-view-nav .mobile-nav-backdrop{display:block;position:fixed;inset:0;z-index:290;background:rgba(8,25,18,.3)}
+  .driver-view-nav .mobile-nav-sheet{display:flex;flex-direction:column;position:fixed;right:24px;bottom:24px;width:380px;max-height:75vh;z-index:300;background:#fff;border:1px solid var(--bd);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.18);overflow:hidden}
+  .driver-view-nav .mobile-nav-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid var(--bd);background:#f7faf8}
+  .driver-view-nav .mobile-nav-sheet-body{overflow:auto;padding:10px}
+  .driver-view-nav .mobile-nav-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .driver-view-nav .mobile-nav-link{min-height:64px;padding:8px 5px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;border:0;border-radius:10px;background:var(--bg);color:var(--tx);font-size:12px;cursor:pointer}
+  .driver-view-nav .mobile-nav-section-title{font-size:11px;font-weight:800;color:var(--tx2);text-transform:uppercase;margin:8px 2px 5px}
+}
+/* V988: Kiểm & xếp / Giao & về dạng bảng như đơn tổng */
+.dm-tbl-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.dm-tbl{width:100%;border-collapse:collapse;background:#fff;font-size:13px;color:#14281b;table-layout:auto}
+.dm-tbl th,.dm-tbl td{border:1px solid #7d8f84;padding:7px 5px;vertical-align:middle}
+.dm-tbl .dm-tbl-title th{background:#5b9bd5;color:#fff;text-align:left;font-weight:600;font-size:13px}
+.dm-tbl .dm-tbl-title th>span:first-child b{font-weight:800}
+.dm-tbl-count{float:right;background:#fff;color:#174b38;border-radius:9px;padding:1px 8px;font-size:11.5px;font-weight:800}
+.dm-tbl .dm-tbl-head th{background:#e2efda;font-size:11.5px;text-align:left;font-weight:800}
+.dm-tbl-tick{width:38px;text-align:center}
+.dm-tbl input.dm-tick{width:26px;height:26px;min-height:0;margin:0;accent-color:#1f6f4a;cursor:pointer}
+.dm-tbl-cam{display:flex;align-items:center;justify-content:center;gap:1px;margin-top:4px;font-size:11px;font-weight:800;color:#b3261e;opacity:.7}
+.dm-tbl-cam.ok{color:#174b38;opacity:1}.dm-tbl-cam.bad{color:#b3261e;opacity:1}
+.dm-tbl-point{font-weight:800;min-width:76px}.dm-tbl-point small{display:block;font-weight:700;font-size:10.5px;margin-top:2px}
+.dm-tbl-product{font-size:12.5px}
+.dm-tbl-num{text-align:right;white-space:nowrap}
+.dm-tbl-given{font-weight:800}.dm-tbl-given.diff{color:#c00000;text-decoration:underline}
+.dm-tbl-time{text-align:center;white-space:nowrap;font-weight:700}
+.dm-tbl tr.dm-tbl-row{cursor:pointer}
+.dm-tbl tr.sel>td:first-child{box-shadow:inset 4px 0 0 #1f6f4a}
+.dm-tbl tfoot td{background:#c0dd97;font-weight:800}
+.dm-tbl-actions>td{background:#f0f8f3;padding:6px}
+.dm-tbl-action-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:5px}
+.dm-tbl-action-row button{min-height:40px;padding:4px 3px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:3px;border-radius:8px}
+.dm-tbl .dm-ps-badge{margin-left:4px}
+/* V988: Hóa đơn tổng chuyến gọn hơn */
+.dm-total-invoice{padding:8px 10px;gap:4px}
+.dm-total-invoice h3{font-size:14px;margin:0}
+.dm-total-invoice .dm-total-actions{margin-top:6px;gap:5px}
+.dm-total-invoice .dm-total-actions button{min-height:36px;padding:4px 6px;font-size:12px}
+.dm-total-invoice>small{display:none}

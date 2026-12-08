@@ -2308,6 +2308,8 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
   const isOwnTrip=t=>!isDriver||scfTripBelongsToDriver(t,currentUser);
   const isDispatchedToDriver=trip=>!!trip?.driverDispatchedAt||['active','completion_pending','completed'].includes(trip?.status);
   const visibleTrips=trips.filter(t=>isOwnTrip(t)&&(!isDriver||isDispatchedToDriver(t)));
+  // V986: đơn tổng trên màn lái xe gồm cả chuyến các ca giao Admin cho lái xe xem (Cài đặt chuyến giao hàng → Đơn tổng lái xe).
+  const driverSummaryData=React.useMemo(()=>isDriver&&typeof scfScopeQuickSummaryData==='function'?scfScopeQuickSummaryData({trips:storedTrips,orders},currentUser,employees||[]):null,[isDriver,storedTrips,orders,currentUser,employees]);
   const summaryInvoiceTrip=canShowInlineInvoices?visibleTrips.find(trip=>String(trip.id)===summaryInvoiceTripId):null;
   const summaryInvoiceFaces=summaryInvoiceTrip?[summaryInvoiceTrip.summaryInvoiceImage,summaryInvoiceTrip.summaryInvoiceBackImage].map((src,index)=>({src,index})).filter(face=>face.src):[];
   const summaryInvoiceFace=summaryInvoiceFaces.find(face=>face.index===summaryInvoiceSide)||summaryInvoiceFaces[0];
@@ -2996,7 +2998,7 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
   const printTrip=trip=>setSummaryPrintTrip(trip);
   if(isDriver&&!isAdmin&&!isAccounting&&driverPhone)return h(React.Fragment,null,
     reportReturnUserId&&typeof onBackToDriverReport==='function'&&h('button',{type:'button',className:'bs',onClick:onBackToDriverReport},'Quay về báo công lái xe'),
-    h(DriverOrdersMobile,{trips:visibleTrips.map(trip=>({...trip,orderIds:[...new Set([...(storedTrips.find(row=>String(row.id)===String(trip.id))?.orderIds||[]),...(trip.orderIds||[])])]})),orders,products,prodCats,customers,shifts,company,user:currentUser,setTrips,setOrders,date:fDate,onDateChange:sfDate,tripId:fTrip,onTripChange:sfTrip,onStart:acknowledgeTrip,onComplete:driverCompleteTrip,onSummary:printTrip,onViewSummary:trip=>setDriverImageTripId(String(trip.id))}),
+    h(DriverOrdersMobile,{trips:visibleTrips.map(trip=>({...trip,orderIds:[...new Set([...(storedTrips.find(row=>String(row.id)===String(trip.id))?.orderIds||[]),...(trip.orderIds||[])])]})),orders,products,prodCats,customers,shifts,company,user:currentUser,setTrips,setOrders,date:fDate,onDateChange:sfDate,tripId:fTrip,onTripChange:sfTrip,onStart:acknowledgeTrip,onComplete:driverCompleteTrip,onSummary:printTrip,onViewSummary:trip=>setDriverImageTripId(String(trip.id)),summaryTrips:driverSummaryData?.trips||null,summaryOrders:driverSummaryData?.orders||null}),
     summaryPrintTrip&&h(TripSummaryPrintOptions,{trip:summaryPrintTrip,onClose:()=>setSummaryPrintTrip(null),onPrint:(include,portrait,mobilePrintRoute)=>{scfPrintTripSummary(summaryPrintTrip,orders,products,customers,shifts,include,portrait,mobilePrintRoute);setSummaryPrintTrip(null);}}),
     driverImageTripId&&canMobileFeature(currentUser,'tripSummary')&&(()=>{const trip=visibleTrips.find(row=>String(row.id)===driverImageTripId);return trip&&h(TripDayImageModal,{trips:[trip],orders,products,customers,prodCats,date:trip.deliveryDate,onClose:()=>setDriverImageTripId('')});})()
   );
