@@ -883,6 +883,8 @@ window.scfSendCollectionsNow=function(keys){
   return scfFlushPromise?scfFlushPromise.catch(()=>false).then(send):send();
 };
 function dbSetWithMode(key,val,mode='',options={}){
+  // V996: chế độ xem ngoại tuyến không ghi gì (không xếp hàng đợi đồng bộ).
+  if(window.__SCF_OFFLINE_MODE){window.showToast?.('Đang mất mạng — chỉ xem, chưa lưu được thay đổi.','warn');return Promise.resolve(false);}
   scfLocalWrites.set(key,{value:val});
   if(allowPersistentLocalCache(key))try{localStorage.setItem(localCacheKey(key),JSON.stringify(val));}catch(e){console.warn('localStorage save:',e.message);}
   const queuedAt=queueRemoteWrite(key,val,{syncing:true,detail:'Đang chuẩn bị đồng bộ',mode,patches:options.patches});
@@ -1179,3 +1181,81 @@ async function uploadPhoto(file,folder='delivery',options={}){
     return img.dataUrl;
   }
 }
+
+// V996: XEM NGOẠI TUYẾN. Khi có mạng, mỗi bộ dữ liệu đã tải được chép (chỉ để xem) vào IndexedDB của máy;
+// đơn hàng / chuyến chỉ giữ hôm qua, hôm nay, ngày mai (giờ Việt Nam). Mất mạng lúc mở app: dùng bản chép
+// (tối đa 3 ngày kể từ lần có mạng, máy còn phiên đăng nhập) ở chế độ chỉ xem. Đăng xuất thì xóa.
+const SCF_OFFLINE_DB='scf-offline-v1',SCF_OFFLINE_MAX_AGE_MS=3*86400000,SCF_OFFLINE_DATED_KEYS=new Set(['scf_orders','scf_trips']);
+let scfOfflineDbPromise=null,scfOfflinePending=null,scfOfflineTimer=null;
+function scfOfflineDb(){
+  if(typeof indexedDB==='undefined')return Promise.reject(new Error('Máy không hỗ trợ lưu ngoại tuyến.'));
+  return scfOfflineDbPromise||(scfOfflineDbPromise=new Promise((resolve,reject)=>{
+    const request=indexedDB.open(SCF_OFFLINE_DB,1);
+    request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains('snap'))request.result.createObjectStore('snap');};
+    request.onsuccess=()=>resolve(request.result);request.onerror=()=>{scfOfflineDbPromise=null;reject(request.error);};
+  }));
+}
+function scfOfflineStore(mode,work){return scfOfflineDb().then(db=>new Promise((resolve,reject)=>{const tx=db.transaction('snap',mode),req=work(tx.objectStore('snap'));tx.oncomplete=()=>resolve(req?.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);}));}
+function scfOfflineDayKeys(now=Date.now()){
+  return [-1,0,1].map(offset=>new Date(now+7*3600000+offset*86400000).toISOString().slice(0,10).replace(/-/g,''));
+}
+function scfOfflineDateKey(value){
+  const match=String(value||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return match?match[3]+match[2].padStart(2,'0')+match[1].padStart(2,'0'):'';
+}
+// Đơn / chuyến: chỉ hôm qua → ngày mai. Bộ dữ liệu khác giữ nguyên (đã giới hạn theo quyền xem của tài khoản).
+function scfOfflineTrim(key,value,now=Date.now()){
+  if(!SCF_OFFLINE_DATED_KEYS.has(key)||!Array.isArray(value))return value;
+  const days=new Set(scfOfflineDayKeys(now));
+  return value.filter(row=>days.has(scfOfflineDateKey(row?.deliveryDate)));
+}
+async function scfOfflineRead(){try{return await scfOfflineStore('readonly',store=>store.get('last'))||null;}catch{return null;}}
+function scfOfflineFlush(){
+  const snap=scfOfflinePending;scfOfflineTimer=null;if(!snap)return Promise.resolve();
+  return scfOfflineStore('readwrite',store=>store.put(snap,'last')).catch(error=>console.warn('Lưu dữ liệu ngoại tuyến:',error?.message||error));
+}
+function scfOfflineSchedule(){if(scfOfflineTimer)clearTimeout(scfOfflineTimer);scfOfflineTimer=setTimeout(scfOfflineFlush,3000);}
+// Gọi khi đăng nhập có mạng thành công: giữ bản chép cũ của cùng tài khoản (màn chưa mở lại vẫn còn), tài khoản khác thì làm mới.
+window.scfOfflineSetIdentity=async function({employeeId,authUserId,current,employees}){
+  if(window.__SCF_OFFLINE_MODE)return;
+  const previous=await scfOfflineRead(),same=previous&&String(previous.employeeId)===String(employeeId);
+  const collections={};
+  if(same)Object.entries(previous.collections||{}).forEach(([key,item])=>{if(item&&Date.now()-Number(item.savedAt||0)<=SCF_OFFLINE_MAX_AGE_MS)collections[key]=item;});
+  scfOfflinePending={version:1,employeeId:String(employeeId),authUserId:String(authUserId||''),current,employees:employees||[],savedAt:Date.now(),collections};
+  scfOfflineSchedule();
+};
+window.scfOfflineRemember=function(key,value){
+  if(window.__SCF_OFFLINE_MODE||!scfOfflinePending||value===undefined)return;
+  const trimmed=scfOfflineTrim(key,value);
+  try{if(JSON.stringify(trimmed).length>12*1024*1024)return;}catch{return;}
+  scfOfflinePending.collections[key]={value:trimmed,savedAt:Date.now()};scfOfflinePending.savedAt=Date.now();
+  scfOfflineSchedule();
+};
+window.scfOfflineClear=async function(){
+  scfOfflinePending=null;if(scfOfflineTimer){clearTimeout(scfOfflineTimer);scfOfflineTimer=null;}
+  try{await scfOfflineStore('readwrite',store=>store.delete('last'));}catch{}
+};
+// Máy còn phiên đăng nhập của đúng tài khoản đã lưu (đăng xuất thì Supabase xóa phiên).
+function scfOfflineHasSession(authUserId){
+  try{
+    for(let i=0;i<localStorage.length;i++){
+      const key=localStorage.key(i);if(!/^sb-.+-auth-token$/.test(String(key||'')))continue;
+      const parsed=JSON.parse(localStorage.getItem(key)||'null'),session=parsed?.currentSession||parsed;
+      if(session?.user?.id&&(!authUserId||String(session.user.id)===String(authUserId)))return true;
+    }
+  }catch{}
+  return false;
+}
+window.scfOfflineLoad=async function(now=Date.now()){
+  const snap=await scfOfflineRead();
+  if(!snap||!snap.current||!scfOfflineHasSession(snap.authUserId))return null;
+  const collections={};
+  Object.entries(snap.collections||{}).forEach(([key,item])=>{if(item&&now-Number(item.savedAt||0)<=SCF_OFFLINE_MAX_AGE_MS)collections[key]={...item,value:scfOfflineTrim(key,item.value,now)};});
+  if(!Object.keys(collections).length)return null;
+  return {...snap,collections};
+};
+window.scfOfflineCollection=function(key){
+  const item=window.__SCF_OFFLINE_MODE?.collections?.[key];
+  if(!item)throw new Error('Đang mất mạng — màn hình này chưa được tải khi có mạng nên chưa xem được.');
+  return item.value;
+};

@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V995';
+const SCF_BUILD_VERSION='V996';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -230,6 +230,7 @@ function scfReuseUnchangedRecords(previous,incoming){
   });
   return same?previous:next;
 }
+function scfOfflineStampText(ms){const d=new Date(Number(ms)||Date.now());return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+' '+String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0');}
 function createScfDataLoader(read,apply){
   const loaded=new Set(),pending=new Map();let disposed=false;
   let active=0;const waiting=[];
@@ -680,6 +681,7 @@ function App(){
   const[bootAttempt,setBootAttempt]=useState(0);
   const[pageError,setPageError]=useState('');
   const[pageAttempt,setPageAttempt]=useState(0);
+  const[offlineInfo,setOfflineInfo]=useState(null);
   const[readyPage,setReadyPage]=useState(null);
   const[autoSyncReady,setAutoSyncReady]=useState(true);
   const dataLoaderRef=React.useRef(null);
@@ -815,7 +817,8 @@ function App(){
     window.__SCF_CURRENT_EMPLOYEE=null;
     dataLoaderRef.current?.dispose();
     const loader=createScfDataLoader(
-      key=>dbGetRequired('scf_'+key,resources[key][0]),
+      // V996: mất mạng thì đọc bản chép trên máy (chỉ xem); có mạng thì tải máy chủ và chép lại để xem ngoại tuyến.
+      key=>window.__SCF_OFFLINE_MODE?Promise.resolve().then(()=>window.scfOfflineCollection('scf_'+key)):dbGetRequired('scf_'+key,resources[key][0]).then(value=>{window.scfOfflineRemember?.('scf_'+key,value);return value;}),
       (key,value)=>{
         const[,setter,normalize]=resources[key],next=normalize?normalize(value):value;
         if(key==='orders'||key==='trips')setter(previous=>scfReuseUnchangedRecords(previous,next));
@@ -823,9 +826,19 @@ function App(){
       }
     );
     dataLoaderRef.current=loader;
+    // V996: vào bằng bản chép trên máy (chỉ xem) khi không tới được máy chủ.
+    const tryOffline=async()=>{
+      const snap=typeof window.scfOfflineLoad==='function'?await window.scfOfflineLoad().catch(()=>null):null;
+      if(!snap||cancelled)return false;
+      window.__SCF_OFFLINE_MODE=snap;window.__SCF_CURRENT_EMPLOYEE=snap.current;
+      setOfflineInfo({savedAt:snap.savedAt});
+      applyMobileStart(snap.current);_se(snap.employees||[snap.current]);setAuthEmployee(snap.current);setSession({id:snap.current.id});
+      return true;
+    };
     (async()=>{
       try{
         if(SCF_SERVER_AUTH_ENABLED){
+          if(typeof navigator!=='undefined'&&navigator.onLine===false&&await tryOffline())return;
           const retryableRemoteError=error=>{
             const message=String(error?.message||'');
             return error?.code==='SCF_REMOTE_TIMEOUT'||/Supabase timeout|Failed to fetch|Failed to send a request|NetworkError|Load failed|không kết nối được máy chủ|Máy chủ xác thực đang gặp lỗi|Không tải được danh sách nhân viên/i.test(message);
@@ -856,6 +869,7 @@ function App(){
           const current=context.currentEmployee;
           if(!current||String(current.id)!==employeeId)throw new Error('Chưa tải được hồ sơ của tài khoản đang đăng nhập.');
           window.__SCF_CURRENT_EMPLOYEE=current;
+          window.scfOfflineSetIdentity?.({employeeId:current.id,authUserId:authSession.user?.id,current,employees:context.employees}).catch?.(()=>{});
           applyMobileStart(current);_se(context.employees);setAuthEmployee(current);setSession({id:current.id});
         }else{
           const rows=await dbGet(employeeStorageKey,DEF_EMPS);
@@ -865,7 +879,10 @@ function App(){
           _se(rows);
         }
       }catch(err){
+        const offlineMessage=/Supabase timeout|Failed to fetch|Failed to send a request|NetworkError|Load failed|không kết nối được máy chủ|Máy chủ xác thực đang gặp lỗi|Không tải được danh sách nhân viên|SCF_REMOTE_TIMEOUT/i.test(String(err?.message||'')+' '+String(err?.code||''));
+        if(!cancelled&&SCF_SERVER_AUTH_ENABLED&&offlineMessage&&await tryOffline()){setBootError('');return;}
         if(!cancelled&&String(err?.message||'').includes('Phiên đăng nhập không hợp lệ')){
+          window.scfOfflineClear?.();
           _se([]);setBootError('');
           window.dispatchEvent(new CustomEvent('scf-session-replaced'));
         }else if(!cancelled){
@@ -919,6 +936,18 @@ function App(){
     document.addEventListener('keydown',onShortcut,true);
     return()=>document.removeEventListener('keydown',onShortcut,true);
   },[]);
+  // V996: đang xem ngoại tuyến → thử máy chủ khi có mạng lại / mỗi 20 giây; tới được thì tải lại app (bỏ chế độ chỉ xem).
+  useEffect(()=>{
+    if(!offlineInfo)return;
+    let stopped=false,busy=false;
+    const probe=async()=>{
+      if(stopped||busy||(typeof navigator!=='undefined'&&navigator.onLine===false))return;busy=true;
+      try{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);const res=await fetch(SUPA_URL+'/auth/v1/health',{headers:{apikey:SUPA_KEY},cache:'no-store',signal:controller.signal});clearTimeout(timer);if(res.ok&&!stopped)location.reload();}
+      catch{}finally{busy=false;}
+    };
+    window.addEventListener('online',probe);const timer=setInterval(probe,20000);
+    return()=>{stopped=true;window.removeEventListener('online',probe);clearInterval(timer);};
+  },[offlineInfo]);
 
   useEffect(()=>{
     if(loading||bootError||!cu||!pageReady||!sb)return;
@@ -1163,7 +1192,7 @@ function App(){
       h('div',{className:'face-mask-login-icon',style:{margin:'0 auto 12px'}},h('i',{className:'ti ti-shield-lock'})),
       h('h1',{style:{fontSize:21,color:'var(--pri3)',marginBottom:8}},'Không có quyền truy cập'),
       h('p',{style:{fontSize:13,color:'var(--tx2)',lineHeight:1.6,marginBottom:18}},'FACE MASK chỉ dành cho tài khoản Admin.'),
-      h('button',{className:'bp',style:{width:'100%',justifyContent:'center'},onClick:async()=>{await serverLogout();window.scfClearSensitiveLocalData&&window.scfClearSensitiveLocalData();setSession(null);}},h('i',{className:'ti ti-logout'}),'Đăng xuất')
+      h('button',{className:'bp',style:{width:'100%',justifyContent:'center'},onClick:async()=>{await window.scfOfflineClear?.();await serverLogout();window.scfClearSensitiveLocalData&&window.scfClearSensitiveLocalData();setSession(null);}},h('i',{className:'ti ti-logout'}),'Đăng xuất')
     )
   );
   const isAccounting=employeeDepartmentIncludes(cu,'Kế toán');
@@ -1171,10 +1200,10 @@ function App(){
   // từng ô vẫn tự chặn nút theo quyền trang của ô đó.
   const splitLevelRank={r:1,rw:2,rwd:3};
   const activeLevel=page==='split'?((splitPanes.length?splitPanes:['delivery']).map(p=>getLvl(cu.role,p,cu.permLevels)).sort((a,b)=>(splitLevelRank[b]||0)-(splitLevelRank[a]||0))[0]||'r'):getLvl(cu.role,page,cu.permLevels);
-  const readOnly=activeLevel==='r';
+  const readOnly=activeLevel==='r'||!!offlineInfo;
   window.__SCF_ACCESS_CONTEXT={employeeId:String(cu.id||''),role:cu.role,page,level:activeLevel,readOnly,invoiceBackgroundProcessing:cu.role==='admin'||isAccounting,reportInvoiceUpload:(page==='invoicereport'||(page==='split'&&splitPanes.includes('invoicereport')))&&isAccounting&&canAccess(cu.role,'invoicereport',cu.permissions),splitPages:page==='split'?[...splitPanes]:[]};
   const wips=['purchase','workreport_vp','workreport_sx'];
-  const logout=async()=>{await serverLogout();window.scfClearSensitiveLocalData&&window.scfClearSensitiveLocalData();setSession(null);if(SCF_SERVER_AUTH_ENABLED)location.reload();};
+  const logout=async()=>{await window.scfOfflineClear?.();await serverLogout();window.scfClearSensitiveLocalData&&window.scfClearSensitiveLocalData();setSession(null);if(SCF_SERVER_AUTH_ENABLED)location.reload();};
   const saveAttendanceZones=async zones=>{
     if(cu?.role!=='admin'||window.__SCF_ACCESS_CONTEXT?.role!=='admin')throw new Error('Chỉ Admin được lưu vị trí chấm công.');
     const next={...company,attendanceZones:{zones:scfNormalizeAttendanceZones(zones),updatedAt:fmtDT(),updatedBy:cu.name}};
@@ -1313,6 +1342,7 @@ canAccess(cu.role,'cashflowreport',cu.permissions)&&page==='cashflowreport'&&h(F
         cu.role==='admin'&&!isFaceMask&&typeof ScfUsageAlertBanner==='function'&&h(ScfUsageAlertBanner,{key:'usage-'+cu.id,onOpen:()=>setPage('dbusage')}),
         // V969: cảnh báo máy lệch giờ so với máy chủ (mọi tài khoản).
         typeof ScfClockSkewBanner==='function'&&h(ScfClockSkewBanner,{key:'clock-'+cu.id}),
+        offlineInfo&&h('div',{className:'scf-offline-banner',role:'status'},h('i',{className:'ti ti-cloud-off','aria-hidden':true}),h('span',null,h('b',null,'Mất mạng — chỉ xem.'),' Dữ liệu lưu lúc '+scfOfflineStampText(offlineInfo.savedAt)+' (đơn hôm qua → ngày mai), không sửa được. Có mạng lại app tự tải dữ liệu mới.')),
         !pageReady&&page==='prodsummary'&&canOpenCurrentPage(cu)&&preparedProductionPage?.ownerKey===scfQuickSummaryAccessKey(cu)?h('div',null,h('p',{className:'summary-cache-updated',role:'status'},'Bản đã lưu · Cập nhật lúc '+scfSummaryUpdatedLabel(preparedProductionPage.updatedAt)+' · Đang đối chiếu dữ liệu mới…'),pageError&&h('p',{role:'alert'},pageError),h(ProductionSummaryTab,{...preparedProductionPage.payload.data,currentUser:cu,preparedRows:preparedProductionPage.payload.rows,preparedDate:preparedProductionPage.payload.date,snapshotReadOnly:true})):!pageReady?h('div',{className:'card',role:pageError?'alert':'status',style:{padding:24}},
           h('p',null,pageError||'Đang tải dữ liệu '+(PTITLES[page]||'màn hình')+'…'),
           pageError&&h('button',{className:'bp',onClick:()=>{if(scfMissingPageComponents(page).length&&!SCF_LAZY_PAGE_SCRIPTS[page])location.reload();else setPageAttempt(v=>v+1);}},'Thử tải lại')

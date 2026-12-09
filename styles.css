@@ -2721,3 +2721,6 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .dm-tbl input.dm-tick{width:24px;height:24px}
 .dm-tbl tr.sel>td{box-shadow:inset 0 2px 0 #1f6f4a,inset 0 -2px 0 #1f6f4a}
 .dm-tbl tr.sel>td:first-child{box-shadow:inset 4px 0 0 #1f6f4a,inset 0 2px 0 #1f6f4a,inset 0 -2px 0 #1f6f4a}
+/* V996: dải báo xem ngoại tuyến */
+.scf-offline-banner{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;padding:9px 12px;border:1px solid #e0b252;border-radius:10px;background:#fff6dd;color:#6b4a00;font-size:13px;line-height:1.4}
+.scf-offline-banner i{font-size:18px;margin-top:1px}
