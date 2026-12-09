@@ -1,4 +1,4 @@
-const CACHE = 'scf-v990';
+const CACHE = 'scf-v991';
 const ASSETS = [
   './',
   './index.html',
@@ -41,7 +41,7 @@ const ASSETS = [
   './attp-documents.js?v=860',
   './operations.js?v=957',
   './personnel.js?v=638',
-  './goods-inventory.js?v=935',
+  './goods-inventory.js?v=991',
   './navigation-reports.js?v=950',
   './order-detail.js?v=927',
   './delivery-shifts.js?v=939',
@@ -59,7 +59,7 @@ const ASSETS = [
   './accounting-print.js?v=860',
   './driver-production-link.js?v=969',
   './agent-registry-ui.js?v=788',
-  './driver-orders-mobile.js?v=990',
+  './driver-orders-mobile.js?v=991',
   './driver-label-print.js?v=985',
   './driver-mobile-preview.js?v=989',
   './delivery-excel.js?v=718',
@@ -75,7 +75,7 @@ const ASSETS = [
   './permissions.js?v=984',
   './split-view.js?v=904',
   './permission-settings.js?v=977',
-  './app.js?v=990',
+  './app.js?v=991',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',

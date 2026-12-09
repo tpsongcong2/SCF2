@@ -47,9 +47,13 @@ function GoodsInventoryTab({currentUser,onTracking}){
   if(view!=='month'&&view!=='recent')return;let active=true;setBusy(true);setError('');setMonthData(null);setExpanded({});
   const thisMonth=today().slice(0,7),prev=(()=>{const d=new Date(thisMonth+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);return d.toISOString().slice(0,7);})();
   const request=view==='month'?scfGoodsInventoryRequest('month',{month})
-   :Promise.all([scfGoodsInventoryRequest('month',{month:prev}),scfGoodsInventoryRequest('month',{month:thisMonth})]).then(([a,b])=>{
-    const byDate=new Map();[...(a.days||[]),...(b.days||[])].forEach(d=>byDate.set(d.date,d));
-    return {...b,days:[...byDate.values()].sort((x,y)=>String(x.date).localeCompare(String(y.date))).slice(-GOODS_RECENT_DAYS)};
+   // V991: một lần gọi "recent" (máy chủ chỉ tính 10 ngày). Máy chủ cũ chưa có thì quay về 2 lần gọi cả tháng, gọi lần lượt.
+   :scfGoodsInventoryRequest('recent',{date:today(),days:GOODS_RECENT_DAYS}).catch(error=>{
+     if(!/Mã yêu cầu không hợp lệ|quyền xem kho/i.test(String(error?.message||'')))throw error;
+     return scfGoodsInventoryRequest('month',{month:prev}).then(a=>scfGoodsInventoryRequest('month',{month:thisMonth}).then(b=>{
+      const byDate=new Map();[...(a.days||[]),...(b.days||[])].forEach(d=>byDate.set(d.date,d));
+      return {...b,days:[...byDate.values()].sort((x,y)=>String(x.date).localeCompare(String(y.date))).slice(-GOODS_RECENT_DAYS)};
+     }));
    });
   request.then(r=>{if(active)setMonthData(r);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setBusy(false);});
   return()=>{active=false;};
