@@ -19,6 +19,24 @@ function scfDriverLineGroups(order){
   (order.lines||[]).forEach((line,index)=>{const key=String(line.warehouseSourceOrderId||line.warehouseSourcePointName||order.pointName||'');if(!groups.has(key))groups.set(key,{key,label:line.warehouseSourcePointName||order.pointName||'—',time:line.warehouseSourceDeliveryTime||'',source:line,lines:[]});groups.get(key).lines.push({line,index});});
   return [...groups.values()];
 }
+// V992: chuyến tối (từ 18h) chỉ tính là "xuất phát tối hôm trước" (như SS T1 19h) khi có đơn giao qua nửa đêm:
+// đơn mang ngày trước ngày chuyến, hoặc đơn cùng ngày chuyến mà giờ giao sớm hơn giờ xuất phát. Chuyến ĐT-20H giao 20h cùng ngày thì xếp sau ĐT-14H.
+function scfDriverTripStartsEveningBefore(trip,orders,departure){
+  const key=value=>typeof scfTripDateKey==='function'?scfTripDateKey(value):String(value||'');
+  const tripDay=key(trip?.deliveryDate),ids=new Set((trip?.orderIds||[]).map(String));
+  return (orders||[]).some(order=>{
+    if(!order||order.status==='cancelled'||!(String(order.tripId||'')===String(trip?.id)||ids.has(String(order.id))))return false;
+    const day=key(order.deliveryDate);if(!day||!tripDay)return false;
+    if(day<tripDay)return true;
+    const match=String(order.deliveryTime||'').trim().match(/^(\d{1,2}):(\d{2})/);
+    return day===tripDay&&!!match&&(+match[1]*60+ +match[2])<departure;
+  });
+}
+// V993: ô SL giao giữ chữ đang gõ trong chính ô (không vẽ lại cả màn hình chuyến mỗi phím bấm).
+function ScfDriverQtyInput({initial,disabled,label,onValue}){
+  const [value,setValue]=useState(initial??'');
+  return h('input',{type:'text',inputMode:'decimal',value,disabled,'aria-label':label,onChange:event=>{const next=event.target.value;setValue(next);onValue(next);}});
+}
 function scfDriverWorkflowRequired(settings=globalThis.window?.__SCF_UI_SETTINGS){return settings?.driverWorkflowRequired!==false;}
 function scfDriverMobileStartIssues(trip,orders){
   const members=scfDriverWorkflowMembers(trip,orders),known=new Set((orders||[]).map(order=>String(order.id))),issues=[];
@@ -161,37 +179,41 @@ function scfDriverShiftDate(iso,days){
 }
 function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,company,user,setTrips,setOrders,date,onDateChange,tripId,onTripChange,onStart,onComplete,onSummary,onViewSummary,onPrintOrder,previewMode=false,viewOnly=false,viewerPrint=null,summaryTrips=null,summaryOrders=null}){
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[editBase,setEditBase]=useState(null),[qtyDraft,setQtyDraft]=useState([]),[afterOrder,setAfterOrder]=useState(''),[printMode,setPrintMode]=useState(''),[printTool,setPrintTool]=useState(0),[actionOrderId,setActionOrderId]=useState(''),[summaryHidden,setSummaryHidden]=useState(false),[gallery,setGallery]=useState(null);
-  const context=useRef(null),working=useRef(false),loadJobs=useRef(new Map()),photoSerial=useRef(0);
+  const qtyRef=useRef([]),context=useRef(null),working=useRef(false),loadJobs=useRef(new Map()),photoSerial=useRef(0);
   const [loadDraft,setLoadDraft]=useState({});
   const [lineTicks,setLineTicks]=useLS('scf_driver_line_ticks_v990',{});
   // V900: + Sản phẩm PS (trong khung SL giao) và + Đơn PS (cho chuyến), kế toán duyệt sau.
   const [psLine,setPsLine]=useState(null),[psOrder,setPsOrder]=useState(null);
   context.current={trips,orders,user,setTrips,setOrders,onStart,onComplete};
-  const own=trips.filter(trip=>scfTripBelongsToDriver(trip,user)&&scfTripImageDispatched(trip));
-  const todayTrips=own.filter(trip=>scfTripDateKey(trip.deliveryDate)===String(date||'').replace(/-/g,''));
+  // V993: các phép tính trên toàn bộ chuyến/đơn chỉ chạy lại khi dữ liệu đổi (trước đây chạy lại mỗi lần gõ số lượng → đơ).
+  const own=React.useMemo(()=>trips.filter(trip=>scfTripBelongsToDriver(trip,user)&&scfTripImageDispatched(trip)),[trips,user]);
+  const todayTrips=React.useMemo(()=>own.filter(trip=>scfTripDateKey(trip.deliveryDate)===String(date||'').replace(/-/g,'')),[own,date]);
   const trip=todayTrips.find(trip=>String(trip.id)===String(tripId))||todayTrips[0]||null;
   // V986: Đơn tổng của lái xe = chuyến của mình + chuyến các ca giao được Admin cho xem (Cài đặt chuyến giao hàng → Đơn tổng lái xe),
   // kể cả chuyến chưa giao (khi đó không hiện tên lái xe).
   const summaryDayKey=String(date||'').replace(/-/g,'');
-  const summaryDayTrips=(()=>{
+  const summaryDayTrips=React.useMemo(()=>{
     if(!Array.isArray(summaryTrips))return todayTrips;
     const byId=new Map(summaryTrips.filter(row=>row&&row.status!=='cancelled'&&scfTripDateKey(row.deliveryDate)===summaryDayKey&&(row.orderIds||[]).length>0).map(row=>[String(row.id),row]));
     todayTrips.forEach(row=>{if(!byId.has(String(row.id)))byId.set(String(row.id),row);});
     return [...byId.values()];
-  })();
-  const summaryDayOrders=orders;
+  },[summaryTrips,summaryDayKey,todayTrips]);
+  // V993: chỉ chuyển cho ảnh Đơn tổng các đơn thuộc chuyến trong ngày (trước đây cả kho đơn → mỗi lần vẽ lại phải xử lý hàng MB dữ liệu).
+  const orderIndex=React.useMemo(()=>{const byId=new Map(),byTrip=new Map();(orders||[]).forEach(order=>{if(!order)return;byId.set(String(order.id),order);if(order.tripId){const key=String(order.tripId);if(!byTrip.has(key))byTrip.set(key,[]);byTrip.get(key).push(order);}});return {byId,byTrip};},[orders]);
+  const ordersOfTrip=row=>{const seen=new Set(),list=[];const push=order=>{if(order&&!seen.has(String(order.id))){seen.add(String(order.id));list.push(order);}};(orderIndex.byTrip.get(String(row?.id))||[]).forEach(push);(row?.orderIds||[]).forEach(id=>push(orderIndex.byId.get(String(id))));return list;};
+  const summaryDayOrders=React.useMemo(()=>{const seen=new Set(),list=[];summaryDayTrips.forEach(row=>ordersOfTrip(row).forEach(order=>{if(!seen.has(String(order.id))){seen.add(String(order.id));list.push(order);}}));return list;},[summaryDayTrips,orderIndex]);
   useEffect(()=>{setPrintTool(0);setPrintMode('');},[trip?.id]);
   // V980: ① Đơn tổng cả ngày ở trên (giống màn Đơn tổng, có « ngày », nhãn Cập nhật, nút Ẩn); ② Xếp hàng ở dưới.
   // V981: mỗi lần mở chuyến giao hàng, Đơn tổng mặc định hiện; lái xe tự bấm Ẩn khi xếp hàng.
   const toggleDaySummary=()=>setSummaryHidden(hidden=>!hidden);
-  const dayOrderKey=JSON.stringify(summaryDayTrips.map(row=>[row.id,row.status,row.orderIds,row.updatedAt||'',(summaryDayOrders||[]).filter(order=>String(order.tripId||'')===String(row.id)||(row.orderIds||[]).map(String).includes(String(order.id))).map(order=>[order.id,order.status,order.deliveryTime,order.note,order.lines])]));
+  const dayOrderKey=React.useMemo(()=>JSON.stringify(summaryDayTrips.map(row=>[row.id,row.status,row.orderIds,row.updatedAt||'',ordersOfTrip(row).map(order=>[order.id,order.status,order.deliveryTime,order.note,order.lines])])),[summaryDayTrips,orderIndex]);
   const dayStamp=React.useMemo(()=>new Date(),[dayOrderKey]);
   // V983: đơn tổng của lái xe: chuyến nào xuất phát trước xếp trước (giờ chuyến, không có thì giờ bắt đầu của ca giao).
   // V985: ca bắt đầu từ 18:00 trở đi (vd SS T1 19:00) là xuất phát tối hôm trước của ngày giao → xếp trước ca rạng sáng (SS T2 3:00).
-  const departureMinutes=row=>{const shift=(shifts||[]).find(s=>String(s.id)===String(row.shiftId)||String(s.name||'')===String(row.shiftName||''));const match=String(row.deliveryTime||shift?.timeStart||shift?.startTime||'').trim().match(/^(\d{1,2}):(\d{2})/);if(!match)return 9999;const minutes=+match[1]*60+ +match[2];return +match[1]>=18?minutes-1440:minutes;};
-  const daySummaryTrips=summaryDayTrips.map(row=>({row,minutes:departureMinutes(row)})).sort((a,b)=>a.minutes-b.minutes||(typeof scfCompareTripImageTrips==='function'?scfCompareTripImageTrips(a.row,b.row):0)).map((item,index)=>({...item.row,_imageOrder:index}));
+  const departureMinutes=row=>{const shift=(shifts||[]).find(s=>String(s.id)===String(row.shiftId)||String(s.name||'')===String(row.shiftName||''));const match=String(row.deliveryTime||shift?.timeStart||shift?.startTime||'').trim().match(/^(\d{1,2}):(\d{2})/);if(!match)return 9999;const minutes=+match[1]*60+ +match[2];return +match[1]>=18&&scfDriverTripStartsEveningBefore(row,ordersOfTrip(row),minutes)?minutes-1440:minutes;};
+  const daySummaryTrips=React.useMemo(()=>summaryDayTrips.map(row=>({row,minutes:departureMinutes(row)})).sort((a,b)=>a.minutes-b.minutes||(typeof scfCompareTripImageTrips==='function'?scfCompareTripImageTrips(a.row,b.row):0)).map((item,index)=>({...item.row,_imageOrder:index})),[summaryDayTrips,orderIndex,shifts]);
   const dayStampText=String(dayStamp.getHours()).padStart(2,'0')+':'+String(dayStamp.getMinutes()).padStart(2,'0')+' '+String(dayStamp.getDate()).padStart(2,'0')+'/'+String(dayStamp.getMonth()+1).padStart(2,'0');
-  const members=trip?sortTripOrdersByDeliveryOrder(trip,scfDriverWorkflowMembers(trip,orders),customers).map(o=>{const draft=loadDraft[o.id];if(!draft)return o;return {...o,...('load' in draft?{driverLoadedAt:draft.load?'Đang lưu':''}:{}),...('delivered' in draft?{driverDeliveredAt:draft.delivered?'Đang lưu':''}:{}),...('noInvoice' in draft?{driverNoInvoiceAt:draft.noInvoice?'Đang lưu':''}:{})};}):[];
+  const members=React.useMemo(()=>trip?sortTripOrdersByDeliveryOrder(trip,scfDriverWorkflowMembers(trip,orders),customers).map(o=>{const draft=loadDraft[o.id];if(!draft)return o;return {...o,...('load' in draft?{driverLoadedAt:draft.load?'Đang lưu':''}:{}),...('delivered' in draft?{driverDeliveredAt:draft.delivered?'Đang lưu':''}:{}),...('noInvoice' in draft?{driverNoInvoiceAt:draft.noInvoice?'Đang lưu':''}:{})};}):[],[trip,orders,customers,loadDraft]);
   const returned=!!trip?.driverReturnedAt,submitted=['completion_pending','completed'].includes(trip?.status),retry=submitted&&(trip?.summaryInvoiceReviewStatus==='rejected'||members.some(order=>order.driverInvoiceReviewStatus==='rejected'));
   const workflowRequired=scfDriverWorkflowRequired();
   const [workflowTab,setWorkflowTab]=useState(null);
@@ -244,8 +266,8 @@ function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,
       if(source==='files')scfPickDriverPhotos(receive);else scfPickPhoto(receive,'camera');
     }catch(error){setError(error.message);}
   };
-  const openQty=order=>{setQtyDraft((order.lines||[]).map(line=>String(tripDeliveredQty(line))));setEditBase(order);setError('');};
-  const saveQty=()=>{if(act('quantity',qtyDraft,editBase.id,editBase)){loadJobs.current.delete(String(editBase.id)+'|delivered');setLoadDraft(prev=>{const next={...prev},draft={...next[editBase.id]};delete draft.delivered;if(Object.keys(draft).length)next[editBase.id]=draft;else delete next[editBase.id];return next;});setAfterOrder(editBase.id);setEditBase(null);}};
+  const openQty=order=>{const values=(order.lines||[]).map(line=>String(tripDeliveredQty(line)));qtyRef.current=[...values];setQtyDraft(values);setEditBase(order);setError('');};
+  const saveQty=()=>{const values=(qtyDraft||[]).map((value,index)=>qtyRef.current[index]??value);if(act('quantity',values,editBase.id,editBase)){loadJobs.current.delete(String(editBase.id)+'|delivered');setLoadDraft(prev=>{const next={...prev},draft={...next[editBase.id]};delete draft.delivered;if(Object.keys(draft).length)next[editBase.id]=draft;else delete next[editBase.id];return next;});setAfterOrder(editBase.id);setEditBase(null);}};
   const viewPhotos=(record,kind,label)=>setGallery({images:scfDriverPhotoList(record,kind),label});
   const summaryImages=trip?scfDriverPhotoList(trip,'summary'):[];
   const loaded=members.filter(order=>!!order.driverLoadedAt),delivered=members.filter(order=>!!order.driverDeliveredAt);
@@ -360,7 +382,7 @@ function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,
     try{
       setError('');const draft=psLine||{};const product=activeProducts.find(item=>String(item.id)===String(draft.productId));
       const saved=execute('psProduct',{product,qty:draft.qty,sourceLine:group.source,production:product?isTp(product):true},editBase.id,null);
-      if(saved){setEditBase(saved);setQtyDraft(previous=>[...previous,String(tripDeliveredQty(saved.lines[saved.lines.length-1]))]);setPsLine(null);window.showToast?.('Đã thêm sản phẩm PS, chờ kế toán duyệt.','success');}
+      if(saved){setEditBase(saved);{const added=String(tripDeliveredQty(saved.lines[saved.lines.length-1]));qtyRef.current=[...qtyRef.current,added];setQtyDraft(previous=>[...previous,added]);}setPsLine(null);window.showToast?.('Đã thêm sản phẩm PS, chờ kế toán duyệt.','success');}
     }catch(error){setError(error.message);}
   };
   const createPsOrder=()=>{
@@ -431,7 +453,7 @@ function DriverOrdersMobile({trips,orders,products,prodCats=[],customers,shifts,
     trip&&editBase&&h(Modal,{title:'Thay đổi SL giao · '+(editBase.warehouseMerged?'Đơn gộp kho vận':(editBase.pointName||editBase.id)),onClose:()=>{setEditBase(null);setPsLine(null);}},h('p',null,'SL giao mặc định theo SL đặt. Chỉ sửa sản phẩm có thay đổi.'),
       scfDriverLineGroups(editBase).map(group=>h('div',{key:'q'+group.key,className:'dm-qty-group'},
         editBase.warehouseMerged&&h('div',{className:'dm-point'},h('b',null,group.label),group.time&&h('small',null,' · '+group.time)),
-        group.lines.map(({line,index})=>h('label',{key:line.id||index,className:'dm-field'},h('span',null,line.productName+' · Đặt '+fmt(tripOrderedQty(line))+' '+(line.unit||''),line.isAdditionalProduct&&h('span',{className:'dm-ps-badge'+(line.psApprovalStatus==='pending'?' pending':'')},line.psApprovalStatus==='pending'?'PS · chờ KT duyệt':'PS')),h('input',{type:'text',inputMode:'decimal',value:qtyDraft[index],disabled:!canWrite||!canTripAction(user,'actualQty'),'aria-label':'SL giao '+line.productName+(group.label?' '+group.label:''),onChange:event=>{const value=event.target.value;setQtyDraft(previous=>previous.map((item,i)=>i===index?value:item));}}))),
+        group.lines.map(({line,index})=>h('label',{key:line.id||index,className:'dm-field'},h('span',null,line.productName+' · Đặt '+fmt(tripOrderedQty(line))+' '+(line.unit||''),line.isAdditionalProduct&&h('span',{className:'dm-ps-badge'+(line.psApprovalStatus==='pending'?' pending':'')},line.psApprovalStatus==='pending'?'PS · chờ KT duyệt':'PS')),h(ScfDriverQtyInput,{key:String(editBase.id)+'|'+index,initial:qtyDraft[index],disabled:!canWrite||!canTripAction(user,'actualQty'),label:'SL giao '+line.productName+(group.label?' '+group.label:''),onValue:value=>{qtyRef.current[index]=value;}}))),
         psLine?.group===group.key?h('div',{className:'dm-ps-form'},
           h('input',{type:'search',placeholder:'Tìm sản phẩm PS…','aria-label':'Tìm sản phẩm PS',value:psLine.query||'',onChange:event=>setPsLine({...psLine,query:event.target.value,productId:''})}),
           h('select',{'aria-label':'Sản phẩm PS',value:psLine.productId||'',onChange:event=>setPsLine({...psLine,productId:event.target.value})},h('option',{value:''},'— Chọn sản phẩm —'),productMatches(psLine.query).map(product=>h('option',{key:product.id,value:product.id},(product.code?product.code+' - ':'')+product.name+(product.unit?' ('+product.unit+')':'')))),
