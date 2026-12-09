@@ -330,7 +330,17 @@ const SCF_COMPACT_SLIP_CSS=`
 .scf-compact .sign-sub{font-size:10px;margin-top:1px}
 .scf-compact .sign-line{height:42px}
 `;
+// V994: địa điểm có "Tên KH in phiếu" (khách hàng thứ 3, vd Thịnh Nga → THE FOOD VINA) thì phiếu in tên đó; không có thì tên khách hàng của đơn.
+function scfOrderPrintCustomerName(order,customers){
+  order=order||{};const fallback=String(order.customer||'');
+  if(order.warehouseMerged)return fallback;
+  const list=customers||(typeof window!=='undefined'&&window.__SCF_CUSTOMERS)||[];
+  const match=typeof findOrderPointMatch==='function'?findOrderPointMatch(order,list):null;
+  const name=String(match?.point?.printCustomerName||'').trim();
+  return name||fallback;
+}
 function buildPrintHTMLBody(template, order, company) {
+  const printCustomer = scfEscapePrintData({name:scfOrderPrintCustomerName(order)}).name;
   order = scfEscapePrintData(order || {});
   company = scfEscapePrintData(company || {});
   const co = company || {};
@@ -407,7 +417,7 @@ ${isSongCong?SCF_COMPACT_SLIP_CSS:''}
   <tr>
     <td style="border:none;padding:3px 0;width:210px;font-size:15px;white-space:nowrap">Tên khách hàng</td>
     <td style="border:none;padding:3px 0;width:12px;text-align:center;font-size:15px">:</td>
-    <td style="border:none;padding:3px 0 3px 6px;font-size:16px;font-weight:700">${order.customer||''}</td>
+    <td style="border:none;padding:3px 0 3px 6px;font-size:16px;font-weight:700">${printCustomer||''}</td>
     ${isSevt1?sxCells('Ngày đặt hàng',ngDat).replace('padding:3px 0;font-size:15px;white-space:nowrap','padding:3px 0;width:160px;font-size:15px;white-space:nowrap'):`<td style="border:none;padding:3px 0;width:160px;font-size:15px;white-space:nowrap"></td>
     <td style="border:none;padding:3px 0;width:12px"></td>
     <td style="border:none;padding:3px 0 3px 6px"></td>`}
@@ -500,7 +510,7 @@ ${isSongCong ? '' : `<tr>
         <div><b>Địa chỉ &nbsp;:</b> ${co.address||'Tổ 1 - Phường Mỏ Chè - Thành phố Sông Công - Thái Nguyên'}</div>
       </div>
       <div class="header-right">
-        <div><b>Bên nhận :</b> ${order.customer||'Công ty TNHH Foseca Việt Nam'}</div>
+        <div><b>Bên nhận :</b> ${printCustomer||'Công ty TNHH Foseca Việt Nam'}</div>
         <div><b>Trụ sở &nbsp;&nbsp;:</b> ${order.address||''}</div>
         <div><b>Ngày &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;:</b> <b>${order.deliveryDate||''}</b></div>
       </div>

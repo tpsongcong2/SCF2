@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V993';
+const SCF_BUILD_VERSION='V995';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -705,6 +705,9 @@ function App(){
   const cu=SCF_SERVER_AUTH_ENABLED
     ?(authEmployee&&(employees.find(e=>String(e.id)===String(authEmployee.id))||authEmployee))
     :(session?employees.find(e=>String(e.id)===String(session.id)):null);
+  // V995: phụ thuộc theo NỘI DUNG quyền, không theo tham chiếu mảng. Mỗi lần đồng bộ danh sách nhân viên tạo mảng quyền mới
+  // dù không đổi → trước đây tải lại cả màn hình, làm đóng khung đang sửa (vd Sửa nhân viên khi đang gõ).
+  const cuPermissionKey=JSON.stringify(cu?.permissions||[]),cuMobilePermissionKey=JSON.stringify(cu?.mobilePermissions||{});
   const viewDays=orderHistoryDays(cu),viewToday=isoDate();
   const orders=React.useMemo(()=>allOrders.filter(item=>scfOrderInViewPeriod(item,cu)),[allOrders,cu?.id,viewDays,viewToday]);
   const trips=React.useMemo(()=>allTrips.filter(item=>scfOrderInViewPeriod(item,cu)),[allTrips,cu?.id,viewDays,viewToday]);
@@ -739,7 +742,7 @@ function App(){
     await finishLive();
   };
   useEffect(()=>setProductionPreviewOpen(false),[cu?.id,page]);
-  useEffect(()=>{if(!cu||!canAccess(cu.role,'prodsummary',cu.permissions,employeeDepartments(cu)))setProductionPreviewOpen(false);},[cu?.role,cu?.permissions,employeeDepartmentLabel(cu)]);
+  useEffect(()=>{if(!cu||!canAccess(cu.role,'prodsummary',cu.permissions,employeeDepartments(cu)))setProductionPreviewOpen(false);},[cu?.role,cuPermissionKey,employeeDepartmentLabel(cu)]);
   const resources={
     company:[DEF_COMPANY,_sc,v=>({...DEF_COMPANY,...v})],ui_settings:[DEF_UI_SETTINGS,_sui,normalizeUiSettings],
     materials:[[],_sm],assets:[[],_sas],garages:[[],_sg],prodcats:[[],_spc],
@@ -901,7 +904,7 @@ function App(){
       .then(()=>{if(!cancelled){setAutoSyncReady(true);setReadyPage(page);}})
       .catch(error=>{if(!cancelled)setPageError(error.message||'Không tải được dữ liệu màn hình.');});
     return()=>{cancelled=true;};
-  },[serverAuthReady,bootError,cu?.id,cu?.permissions,cu?.mobilePermissions,employeeDepartmentLabel(cu),page,pageAttempt,isPhone]);
+  },[serverAuthReady,bootError,cu?.id,cuPermissionKey,cuMobilePermissionKey,employeeDepartmentLabel(cu),page,pageAttempt,isPhone]);
   useEffect(()=>{
     const vars=uiSettingsToCssVars(uiSettings);
     Object.entries(vars).forEach(([key,val])=>document.documentElement.style.setProperty(key,val));
@@ -1079,12 +1082,12 @@ function App(){
     updateDay();const timer=setInterval(updateDay,60000);
     document.addEventListener('visibilitychange',updateDay);
     return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',updateDay);};
-  },[loading,pageReady,cu?.id,cu?.role,cu?.permissions,isFaceMask]);
+  },[loading,pageReady,cu?.id,cu?.role,cuPermissionKey,isFaceMask]);
   useEffect(()=>{
     if(loading||!cu||isFaceMask||!dataLoaderRef.current?.loaded.has('assets')||!canAccess(cu.role,'assets',cu.permissions,cuAccessDepartments))return;
     const desired=scfAssetExpiryNotifications(assets,cu,assetReminderDay);
     setNotifications(prev=>scfMergeAssetExpiryNotifications(prev,desired,cu.id));
-  },[assets,assetReminderDay,cu?.id,cu?.role,cu?.permissions,loading,isFaceMask,notifications]);
+  },[assets,assetReminderDay,cu?.id,cu?.role,cuPermissionKey,loading,isFaceMask,notifications]);
   useEffect(()=>{
     if(loading||!pageReady||!cu||isFaceMask)return;
     const saveSyncError=event=>{
@@ -1120,7 +1123,7 @@ function App(){
   },[cu?.id,cu?.mustChangePw]);
   useEffect(()=>{
     if(cu&&!canOpenCurrentPage(cu))setPage(safeHomePage(cu));
-  },[cu?.id,cu?.role,cu?.permissions,cu?.mobilePermissions,employeeDepartmentLabel(cu),page,isPhone]);
+  },[cu?.id,cu?.role,cuPermissionKey,cuMobilePermissionKey,employeeDepartmentLabel(cu),page,isPhone]);
   if(bootError)return h('div',{className:'login-bg'},h('div',{className:'login-card',role:'alert'},
     h('h2',null,'Chưa tải được hồ sơ đăng nhập'),
     h('p',null,'App chưa xác định được hồ sơ của bạn. Không cần thay đổi quyền hay nhập lại đơn hàng.'),

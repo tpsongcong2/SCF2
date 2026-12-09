@@ -1,4 +1,4 @@
-const CACHE = 'scf-v993';
+const CACHE = 'scf-v995';
 const ASSETS = [
   './',
   './index.html',
@@ -32,7 +32,7 @@ const ASSETS = [
   './invoice-orientation-background.js?v=722',
   './invoice-inbox.js?v=722',
   './asset-documents.js?v=860',
-  './catalogs.js?v=957',
+  './catalogs.js?v=994',
   './production-shifts.js?v=860',
   './organization.js?v=568',
   './notifications.js?v=924',
@@ -53,7 +53,7 @@ const ASSETS = [
   './delivery-fast-entry.js?v=751',
   './delivery-catalog-edit.js?v=733',
   './qrcode.min.js?v=357',
-  './import-tools.js?v=977',
+  './import-tools.js?v=994',
   './trips.js?v=989',
   './order-labels.js?v=860',
   './accounting-print.js?v=860',
@@ -75,7 +75,7 @@ const ASSETS = [
   './permissions.js?v=984',
   './split-view.js?v=904',
   './permission-settings.js?v=977',
-  './app.js?v=993',
+  './app.js?v=995',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',

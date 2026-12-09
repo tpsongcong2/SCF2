@@ -767,7 +767,7 @@ function ProductsTab({products,setProducts,prodCats,setProdCats,customers=[],cur
 }
 
 /* ─── POINT ROW ─── */
-function PointRow({pt,allAreas,onAreaChange,onNameChange,onPeriodChange,onDelete}){
+function PointRow({pt,allAreas,onAreaChange,onNameChange,onPeriodChange,onFieldChange,onDelete}){
   const[showNew,setShowNew]=useState(false);
   const[newAreaTxt,setNewAreaTxt]=useState('');
   const normalizeAreaValue=v=>{
@@ -848,6 +848,9 @@ function PointRow({pt,allAreas,onAreaChange,onNameChange,onPeriodChange,onDelete
       h(ScfPointPeriodInput,{label:'Bắt đầu bán',name:pt.name,value:pt.customerAddedAt,defaultTime:'00:00',onChange:value=>onPeriodChange(pt.id,'customerAddedAt',value)}),
       h(ScfPointPeriodInput,{label:'Ngừng bán',name:pt.name,value:pt.customerStoppedAt,defaultTime:'23:59',onChange:value=>onPeriodChange(pt.id,'customerStoppedAt',value)})
     ),
+    // V994: khách hàng thứ 3 tại địa điểm này (vd Thịnh Nga giao cho THE FOOD VINA) — phiếu giao hàng in tên này thay tên khách hàng.
+    onFieldChange&&h('label',{style:{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap',paddingLeft:22,fontSize:11,color:'var(--tx2)'}},'Tên KH in phiếu',
+      h('input',{value:pt.printCustomerName||'','aria-label':'Tên khách hàng in phiếu '+(pt.name||''),placeholder:'Để trống = in tên khách hàng',onChange:e=>onFieldChange(pt.id,'printCustomerName',e.target.value),style:{flex:'1 1 220px',minWidth:180,maxWidth:360,padding:'3px 6px',fontSize:12,borderRadius:'var(--r)',border:'1px solid var(--bd)'}})),
     pt.customerStoppedAt&&h('small',{style:{paddingLeft:22,color:'#A32D2D'}},'Ngừng bán: '+new Date(pt.customerStoppedAt).toLocaleString('vi-VN')),
     pt.address&&h('div',{style:{fontSize:11,color:'var(--tx2)',paddingLeft:22}},
       pt.address+(pt.contact?' • '+pt.contact+' '+pt.phone:''))
@@ -1128,6 +1131,7 @@ function CustomerForm({cust,shifts,customers,orders,areas,onSave,onClose}){
               onNameChange:(id,v)=>sf(p=>({...p,points:p.points.map(x=>x.id===id?{...x,name:v}:x)})),
               onAreaChange:onAreaChange,
               onPeriodChange:(id,field,value)=>sf(previous=>({...previous,points:previous.points.map(point=>point.id===id?{...point,[field]:value?new Date(value).toISOString():null}:point)})),
+              onFieldChange:(id,field,value)=>sf(previous=>({...previous,points:previous.points.map(point=>point.id===id?{...point,[field]:value}:point)})),
               onDelete:(delId,delPt)=>{
                 if(delPt.customerStoppedAt){window.showToast('Địa điểm đã ngừng bán cho khách hàng này.','info');return;}
                 if(!confirm('Ngừng bán tại "'+delPt.name+'" cho khách hàng này từ thời điểm hiện tại?\nGiữ địa điểm và công nợ trước thời điểm ngừng. Bấm Lưu để áp dụng.'))return;
