@@ -2768,3 +2768,44 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .prod-v997-table tr.area-dt th,.prod-v997-table th.area-dt{background:#fce4d6!important}
 .prod-v997-table tr.area-ss th,.prod-v997-table th.area-ss{background:#ddebf7!important}
 .prod-v997-table tr.area-yp th,.prod-v997-table th.area-yp{background:#fff2cc!important}
+/* V1000: cột vừa nội dung (cột số co theo con số, cột Sản phẩm lấy phần còn lại); mở dòng thì chữ mã to hơn 2 cỡ */
+.prod-v997-table{table-layout:auto}
+.prod-v997-table td.n,.prod-v997-table th{white-space:nowrap}
+.prod-v997-table td.p,.prod-v997-table th.l{width:100%;white-space:normal}
+.prod-v997-table td.n{padding-left:6px;padding-right:6px}
+.prod-v997-head th{white-space:normal}
+.prod-v997-grid th,.prod-v997-grid td.n{padding-left:4px;padding-right:4px}
+.prod-v997-detail td{font-size:15.5px;line-height:1.55}
+.prod-v997-detail .prod-v997-odd .pill{font-size:15.5px;padding:2px 9px}
+.prod-v997-detail .production-source-section{font-size:13px}
+.prod-v997-table tbody td{padding-top:11px;padding-bottom:11px}
+.prod-v997-table tfoot td,.prod-v997-cols th,.prod-v997-head th{padding-top:9px;padding-bottom:9px}
+.prod-v997-detail td{padding-top:10px;padding-bottom:12px}
+/* V1001: tích chọn nhiều ca để gộp số liệu */
+.production-shift-option-row{display:flex;align-items:stretch;gap:4px}
+.production-shift-option-row>button[role="option"]{flex:1 1 auto;min-width:0}
+.production-shift-options .production-shift-tick{flex:none;width:44px!important;min-height:44px;margin:2px 0;padding:0!important;justify-content:center;border:2px solid #9fb3a8!important;border-radius:8px;background:#fff;color:#fff;font-weight:900!important;font-size:20px!important}
+.production-shift-options .production-shift-tick.on{background:var(--pri);border-color:var(--pri)!important}
+.production-shift-option-row.ticked>button[role="option"]{background:#eef7f1}
+.prod-v997-part{display:block;margin:8px 0 2px;font-weight:800;color:var(--pri)}
+/* V1002: nút Xoay ngang Tổng hợp SX (chỉ điện thoại) */
+.production-landscape-btn{display:none;flex:none;align-items:center;justify-content:center;gap:5px;min-height:44px;min-width:44px;padding:6px 9px;border:2px solid var(--pri);border-radius:10px;background:#fff;color:var(--pri);font-size:14px;font-weight:800;white-space:nowrap}
+.production-landscape-btn.on{background:var(--pri);color:#fff}
+.production-landscape-btn .ti{font-size:20px}
+.production-landscape-btn .lbl{display:none}
+@media(max-width:768px){.production-landscape-btn{display:inline-flex}}
+.production-summary-screen:fullscreen{overflow:auto;-webkit-overflow-scrolling:touch;background:var(--bg,#f5f7f6);padding:8px 12px calc(12px + env(safe-area-inset-bottom))}
+.production-summary-screen:-webkit-full-screen{overflow:auto;background:var(--bg,#f5f7f6);padding:8px 12px}
+.production-summary-screen:fullscreen .production-mobile-only{display:block}
+.production-summary-screen:fullscreen .production-desktop-only{display:none!important}
+.production-summary-screen:fullscreen .production-summary-title{display:none!important}
+.production-summary-screen:fullscreen .production-landscape-btn{display:inline-flex}
+/* Điện thoại xoay ngang (rộng > 768 nhưng thấp): vẫn dùng bảng điện thoại, nút có chữ */
+@media (orientation:landscape) and (max-height:520px){
+  .production-summary-screen .production-mobile-only{display:block}
+  .production-summary-screen .production-desktop-only{display:none!important}
+  .production-landscape-btn{display:inline-flex}
+  .production-landscape-btn.on .lbl{display:inline}
+  .prod-v997-table th,.prod-v997-table td{font-size:14.5px}
+  .prod-v997-cols th{font-size:13px}
+}
