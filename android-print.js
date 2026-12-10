@@ -32,4 +32,30 @@ function scfOpenX420PrintJob(access){
  scfShowAndroidPrintJobs();
  try{window.location.assign(href);}catch{window.showToast('Bấm Mở app XPRINTER 420 để tiếp tục lệnh đã tạo.','warn');}
 }
-setInterval(scfAndroidBadge,5000);
+/* V1008: nút "Lệnh XPRINTER (n)" tự tắt. Trước đây lệnh chỉ được xóa khi bấm "Cập nhật kết quả",
+   nên in xong nút vẫn nằm đó mãi. Giờ app tự hỏi máy chủ (20 giây/lần, và ngay khi quay lại từ XP420):
+   lệnh đã in xong/lỗi thì bỏ khỏi danh sách; lệnh quá hạn mở (15 phút) thêm 5 phút cũng tự bỏ. */
+let scfAndroidAutoAt=0,scfAndroidAutoBusy=false;
+async function scfAndroidAutoReconcile(force=false){
+ const actor=String(window.__SCF_ACCESS_CONTEXT?.employeeId||''),stored=scfAndroidPrintRows();
+ if(!actor||!stored.key||!stored.rows.length)return false;
+ const now=Date.now();let changed=false;
+ const fresh=stored.rows.filter(r=>!(Date.parse(r.expiresAt)+300000<now));
+ if(fresh.length!==stored.rows.length){localStorage.setItem(stored.key,JSON.stringify(fresh));changed=true;}
+ if(!fresh.length||scfAndroidAutoBusy||(!force&&now-scfAndroidAutoAt<20000)||document.hidden||navigator.onLine===false||typeof invokeScfAuth!=='function')return changed;
+ scfAndroidAutoAt=now;scfAndroidAutoBusy=true;
+ try{
+  const {data,error}=await invokeScfAuth({body:{action:'driver_android_status',jobIds:fresh.map(r=>r.jobId)}});
+  if(error||!data?.ok||actor!==String(window.__SCF_ACCESS_CONTEXT?.employeeId||''))return changed;
+  const ended=(data.rows||[]).filter(r=>['done','error','uncertain','fallback'].includes(r.status));if(!ended.length)return changed;
+  const endedIds=new Set(ended.map(r=>r.id)),latest=scfAndroidPrintRows();
+  const bad=latest.rows.filter(r=>ended.some(e=>e.id===r.jobId&&(e.status==='error'||e.status==='uncertain')));
+  localStorage.setItem(latest.key,JSON.stringify(latest.rows.filter(r=>!endedIds.has(r.jobId))));
+  if(bad.length&&typeof window.showToast==='function')window.showToast('Lệnh tem '+bad.map(r=>r.title).join(', ')+' báo lỗi hoặc chưa chắc đã in. Kiểm tra lịch sử in.','warn',8000);
+  if(document.getElementById('scf-android-sheet'))scfShowAndroidPrintJobs();
+  return true;
+ }catch(_){return changed;}finally{scfAndroidAutoBusy=false;}
+}
+function scfAndroidTick(force=false){scfAndroidBadge();scfAndroidAutoReconcile(force).then(changed=>{if(changed)scfAndroidBadge();},()=>{});}
+setInterval(()=>scfAndroidTick(false),5000);
+if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(()=>scfAndroidTick(true),1500);});

@@ -114,7 +114,17 @@ function ProductionWorkshopSwitch({options=SCF_PRODUCTION_WORKSHOP_CYCLE,value,o
 function scfClosingGroupSafe(group){const n=String(group||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toLowerCase();return n==='ca dem'?'night':n==='ca chieu'?'afternoon':'';}
 // V997: tên sản phẩm viết gọn trên Tổng hợp SX điện thoại.
 function scfProductionShortProductName(name){
-  return String(name||'').trim().replace(/^BÚN TƯƠI SỢI TO\b/i,'BÚN TO').replace(/^(BÁNH CUỐN|B\.?\s*CUỐN)\s+/i,'B.C ').replace(/^BÁNH PHỞ\s+/i,'B.PHỞ ');
+  const raw=String(name||'').trim();
+  // V1007: hàng kho vận (PAC) chỉ ghi loại + PAC: BÚN, PAC · B.TO, PAC · PHỞ, PAC · B.CUỐN, PAC
+  if(/\bPAC\b/i.test(raw)){
+    if(/SỢI TO/i.test(raw))return 'B.TO, PAC';
+    if(/^(BÁNH CUỐN|B\.?\s*CUỐN)/i.test(raw))return 'B.CUỐN, PAC';
+    if(/PHỞ/i.test(raw))return 'PHỞ, PAC';
+    if(/BÚN LÁ/i.test(raw))return 'B.LÁ, PAC';
+    if(/BÚN/i.test(raw))return 'BÚN, PAC';
+  }
+  // V1007: BÁNH PHỞ TƯƠI → PHỞ TƯƠI, BÁNH PHỞ CUỐN → PHỞ CUỐN, BÁNH CUỐN NHÂN TRÒN → NHÂN TRÒN
+  return raw.replace(/^BÚN TƯƠI SỢI TO\b/i,'BÚN TO').replace(/^(BÁNH CUỐN|B\.?\s*CUỐN)\s+(?=NHÂN\b)/i,'').replace(/^(BÁNH CUỐN|B\.?\s*CUỐN)\s+/i,'B.C ').replace(/^(BÁNH PHỞ|B\.?\s*PHỞ)\s+/i,'PHỞ ');
 }
 function scfProductionShortShiftName(name){return String(name||'').replace(/^Ca\s+/i,'').replace(/^./,letter=>letter.toLocaleUpperCase('vi-VN'));}
 function scfProductionShiftChoices(rules,date='',present=null){
@@ -392,7 +402,8 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
   const changeWorkshop=value=>{setWorkshop(value);onClosingWorkshopChange?.(['banh','bot'].includes(value)?value:'bun');};
   // V951: công tắc nhóm chuyến. V953: mỗi lần mở luôn là Tất cả (không nhớ lựa chọn); chỉ bấm mới chuyển Samsung / Điềm Thụy.
   // Không có quyền hoặc đang xem bản lưu thì luôn là Tất cả.
-  const canTripGroup=!snapshotReadOnly&&canUseProductionTripGroup(currentUser);
+  // V1007: bỏ nút khu vực (Tất cả KV) ở Tổng hợp SX — ca đã tách theo khu vực nên luôn xem cả khu vực.
+  const canTripGroup=false&&!snapshotReadOnly&&canUseProductionTripGroup(currentUser);
   const[tripGroupChoice,setTripGroupChoice]=useState('all');
   useEffect(()=>{try{localStorage.removeItem('scf_prod_trip_group');}catch{}},[]);
   const tripGroup=canTripGroup?tripGroupChoice:'all';
@@ -591,8 +602,8 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
           h('tr',{className:'prod-v997-cols'},h('th',{className:'l'},'Sản phẩm'),h('th',null,'Đặt'),h('th',null,'Tồn'),h('th',null,'Cần SX'),h('th',null,'Mã'))),
         h('tbody',null,list.flatMap(row=>{
           const key=actualKey(row.prodDate,row.shift,row.productId),open=openOrderRows.has('v997|'+key);
-          const out=[h('tr',{key,className:'prod-v997-row'+(isBanhCuon(row.productName)?' yellow':'')+(open?' open':''),onClick:()=>toggleOrderRow('v997|'+key),'aria-expanded':open},
-            h('td',{className:'p'},scfProductionShortProductName(row.productName),h('span',{className:'chev','aria-hidden':true},open?' ▲':' ▼')),
+          const out=[h('tr',{key,className:'prod-v997-row'+(isBanhCuon(row.productName)?' yellow':'')+(open?' open':'')},
+            h('td',{className:'p',role:'button',tabIndex:0,'aria-expanded':open,onClick:()=>toggleOrderRow('v997|'+key)},scfProductionShortProductName(row.productName),h('span',{className:'chev','aria-hidden':true},open?' ▲':' ▼')),
             h('td',{className:'n'},v997Num(v997Qty(row))),h('td',{className:'n st'},v997Num(v997Stock(row))),h('td',{className:'n need'},v997Num(v997Need(row))),h('td',{className:'n'},v997CodeText(row)))];
           if(open)out.push(h('tr',{key:key+'|d',className:'prod-v997-detail'},h('td',{colSpan:5},
             ...v997CodeParts(row),
@@ -617,7 +628,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
         const productRows=list.filter(row=>String(row.productId)+'|'+String(row.unit||'').toLowerCase()===key);
         // V1004: bấm dòng sản phẩm ở bảng cả ca → xem mã chẵn/mã lẻ từng ca + nguồn đơn
         const openKey='v997g|'+groupName+'|'+key,open=openOrderRows.has(openKey);
-        const out=[h('tr',{key,className:'prod-v997-row'+(isBanhCuon(sample.productName)?' yellow':'')+(open?' open':''),onClick:()=>toggleOrderRow(openKey),'aria-expanded':open},h('td',{className:'p'},scfProductionShortProductName(sample.productName),h('span',{className:'chev','aria-hidden':true},open?' ▲':' ▼')),
+        const out=[h('tr',{key,className:'prod-v997-row'+(isBanhCuon(sample.productName)?' yellow':'')+(open?' open':'')},h('td',{className:'p',role:'button',tabIndex:0,'aria-expanded':open,onClick:()=>toggleOrderRow(openKey)},scfProductionShortProductName(sample.productName),h('span',{className:'chev','aria-hidden':true},open?' ▲':' ▼')),
           groupRules.map(rule=>{const value=cell(productRows.filter(row=>String(row.shift)===String(rule.id)),v997Qty);return h('td',{key:rule.id,className:'n'+(value?'':' z')},v997Num(value));}),
           h('td',{className:'n sum'},v997Num(cell(productRows,v997Qty))),h('td',{className:'n st'},v997Num(cell(productRows,v997Stock))),h('td',{className:'n need'},v997Num(cell(productRows,v997Need))))];
         if(open)out.push(h('tr',{key:key+'|d',className:'prod-v997-detail'},h('td',{colSpan:groupRules.length+4},

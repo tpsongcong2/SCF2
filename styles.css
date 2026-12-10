@@ -2817,3 +2817,16 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .prod-v997-gpart:last-child{border-bottom:0}
 .prod-v997-grid .prod-v997-row td.p .chev{color:var(--pri);font-size:10px}
 .production-date-stepper .production-landscape-btn{align-self:stretch;min-height:0}
+/* V1006: nút « » dịch ngày to hơn, dễ bấm trên điện thoại */
+.production-date-step{width:50px;font-size:32px!important;font-weight:900;border:2px solid var(--pri);color:var(--pri)}
+@media(max-width:768px){.production-date-step{width:52px;min-height:48px;font-size:34px!important}}
+.production-date-step:active:not(:disabled){background:var(--pri);color:#fff}
+/* V1007: chỉ ô tên sản phẩm bấm được; giữ màu (vàng bánh cuốn, xanh Cần SX) sau khi chạm — điện thoại giữ :hover sau khi bấm */
+.prod-v997-row{cursor:default}
+.prod-v997-table td.p[role=button]{cursor:pointer}
+.prod-v997-table tbody tr:hover td{background:#fff}
+.prod-v997-table tbody tr.yellow td,.prod-v997-table tbody tr.yellow:hover td{background:#ffff00}
+.prod-v997-table tbody tr:hover td.sum{background:#f2f2f2}
+.prod-v997-table tbody tr td.need,.prod-v997-table tbody tr:hover td.need{background:#c6e0b4}
+.prod-v997-table tbody tr.prod-v997-detail:hover td{background:#f6fbf8}
+.prod-v997-table tbody tr.yellow:hover td.sum{background:#ffff00}
