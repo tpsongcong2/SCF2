@@ -596,7 +596,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     const total=key=>list.reduce((sum,row)=>sum+(numFmt(key(row))||0),0);
     return h('div',{key:'blk-'+rule.id,className:'prod-v997-block'},
       badge&&h('span',{className:'prod-v997-badge'},badge),
-      h('table',{className:'prod-v997-table'},
+      h('table',{className:'prod-v997-table',style:{'--ncols':4}},
         h('thead',null,
           h('tr',{className:'prod-v997-head '+v997Area(rule)},h('th',{colSpan:3},scfProductionShortShiftName(rule.name)),h('th',{colSpan:2,className:'r'},(showShiftWeight?v997Num(kg)+' kg · ':'')+codes+' mã')),
           h('tr',{className:'prod-v997-cols'},h('th',{className:'l'},'Sản phẩm'),h('th',null,'Đặt'),h('th',null,'Tồn'),h('th',null,'Cần SX'),h('th',null,'Mã'))),
@@ -620,7 +620,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     const productKeys=[...new Map(list.map(row=>[String(row.productId)+'|'+String(row.unit||'').toLowerCase(),row])).entries()].sort((a,b)=>sortByProdOrder(a[1],b[1]));
     const cell=(rows,fn)=>rows.reduce((sum,row)=>sum+(numFmt(fn(row))||0),0);
     const narrow=groupRules.length>3;
-    return h('div',{key:'grp-'+groupName,className:'prod-v997-block'},h('table',{className:'prod-v997-table prod-v997-grid'+(narrow?' narrow':'')},
+    return h('div',{key:'grp-'+groupName,className:'prod-v997-block'},h('table',{className:'prod-v997-table prod-v997-grid'+(narrow?' narrow':''),style:{'--ncols':groupRules.length+3}},
       h('thead',null,
         h('tr',{className:'prod-v997-title'},h('th',{colSpan:groupRules.length+4},String(groupName).toUpperCase()+' · '+workshopLabel)),
         h('tr',{className:'prod-v997-cols'},h('th',{className:'l'},'SP'),groupRules.map(rule=>{const [a,b]=v997ColLabel(rule);return h('th',{key:rule.id,className:v997Area(rule)+' pick',role:'button',tabIndex:0,title:'Xem riêng '+rule.name,onClick:()=>setShift(rule.id)},a,h('br'),b);}),h('th',{className:'sum'},'Tổng'),h('th',null,'Tồn'),h('th',{className:'need'},'Cần',h('br'),'SX'))),
