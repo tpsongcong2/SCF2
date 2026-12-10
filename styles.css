@@ -2844,3 +2844,8 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .prod-v997-table .prod-v997-cols th:not(.l){width:calc(78% / var(--ncols,4))}
 .prod-v997-table:not(.prod-v997-grid) th.l,.prod-v997-table:not(.prod-v997-grid) td.p{width:28%}
 .prod-v997-table:not(.prod-v997-grid) .prod-v997-cols th:not(.l){width:18%}
+/* V1011: điện thoại — dấu ▼/▲ xuống dòng riêng dưới tên sản phẩm, to hơn → dòng cao, dễ bấm */
+@media (max-width:768px),(orientation:landscape) and (max-height:520px){
+  .prod-v997-table td.p .chev{display:block;margin-top:3px;font-size:15px;line-height:1}
+  .prod-v997-table td.p[role=button]{padding-top:9px;padding-bottom:9px}
+}
