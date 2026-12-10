@@ -2809,3 +2809,11 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
   .prod-v997-table th,.prod-v997-table td{font-size:14.5px}
   .prod-v997-cols th{font-size:13px}
 }
+/* V1004: cửa sổ chọn ca luôn rộng như nhau (không co theo ô chọn khi có nút Ca tiếp/Xoay) */
+.production-shift-row .production-shift-options{left:0;right:auto;width:min(calc(100vw - 32px),380px)}
+/* V1004: bảng 1 ca → cột số liệu giãn ra, cột sản phẩm vừa phải */
+.prod-v997-table:not(.prod-v997-grid) th.l,.prod-v997-table:not(.prod-v997-grid) td.p{width:34%}
+.prod-v997-gpart{padding:4px 0 8px;border-bottom:1px dashed #cfe0d6}
+.prod-v997-gpart:last-child{border-bottom:0}
+.prod-v997-grid .prod-v997-row td.p .chev{color:var(--pri);font-size:10px}
+.production-date-stepper .production-landscape-btn{align-self:stretch;min-height:0}
