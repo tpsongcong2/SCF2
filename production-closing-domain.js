@@ -20,7 +20,7 @@ function scfClosingScopeOpen(scope,now=new Date()){
 function scfClosingLineDate(prodDate,prodTime,group){const iso=scfClosingIso(prodDate);return iso&&group==='night'&&Number(String(prodTime).split(':')[0])>=18?scfClosingAddDate(iso,1):iso;}
 function scfClosingKey(scope){return [scope.date,scope.shift,scope.workshop].join('|');}
 function scfClosingActualDeadline(key,rules){
-  const [date,shift]=String(key).split('|'),rule=(rules||[]).find(item=>String(item.id)===shift),group=scfClosingGroup(rule?.group);
+  const [date,shift]=String(key).split('|'),rule=(typeof scfProdShiftRulesWithSplit==='function'?scfProdShiftRulesWithSplit(rules):(rules||[])).find(item=>String(item.id)===shift),group=scfClosingGroup(rule?.group);
   return group?scfClosingDeadline({date:scfClosingLineDate(date,rule.start,group),shift:group}):Infinity;
 }
 function scfClosingCalculate(lines,adjustments={}){
@@ -75,8 +75,11 @@ function scfClosingTeam(employees,attendance,scope,now=new Date()){
   }).sort((a,b)=>Number(b.workshops.includes(scope.workshop))-Number(a.workshops.includes(scope.workshop))||Number(b.attendance.present)-Number(a.attendance.present)||a.name.localeCompare(b.name,'vi'));
 }
 /* Dùng cùng lịch với Tổng hợp SX; xác nhận theo ngày/ca/SP/đơn. */
-function scfCollectClosingLines({orders=[],products=[],prodCats=[],prodShifts=[],prodShiftRules=[],prodActuals={},scope}){
+function scfCollectClosingLines({orders=[],products=[],prodCats=[],prodShifts=[],prodShiftRules=[],prodActuals={},scope,trips,customers}){
   const out=[];
+  // V997: cùng cách tách ca nhỏ như Tổng hợp SX, để khóa xác nhận (ngày|ca|SP) khớp nhau.
+  const splitRules=typeof scfProdShiftRulesWithSplit==='function'?scfProdShiftRulesWithSplit(prodShiftRules):prodShiftRules;
+  const areaOf=typeof scfProdSplitResolver==='function'?scfProdSplitResolver(trips,customers):null;
   for(const order of orders){
     if(order.status==='cancelled')continue;
     const plans=prodShiftPlansForOrder(order,prodShifts,prodShiftRules);
@@ -89,7 +92,8 @@ function scfCollectClosingLines({orders=[],products=[],prodCats=[],prodShifts=[]
       const plan=plans.find(p=>p.line===line||p.index===index)||prodShiftPlan({...order,lines:[line]},prodShifts,prodShiftRules);
       const time=line.shiftOverride?(line.prodTime||plan?.prodTime||''):(plan?.prodTime||'');
       const date=line.shiftOverride?(line.prodDate||plan?.prodDate||order.deliveryDate):(plan?.prodDate||order.deliveryDate);
-      const rule=(!line.shiftOverride&&plan?.prodWorkShiftId?(prodShiftRules||[]).find(r=>String(r.id)===String(plan.prodWorkShiftId)):null)||getProdWorkShiftRule(time,prodShiftRules),group=scfClosingGroup(rule?.group);
+      const baseRule=(line.shiftOverride&&line.prodWorkShiftId?(splitRules||[]).find(r=>String(r.id)===String(line.prodWorkShiftId)):null)||(!line.shiftOverride&&plan?.prodWorkShiftId?(splitRules||[]).find(r=>String(r.id)===String(plan.prodWorkShiftId)):null)||getProdWorkShiftRule(time,splitRules);
+      const rule=baseRule&&areaOf?scfProdSplitRule(baseRule,order,date,{rules:splitRules,areaOf,prodActuals}):baseRule,group=scfClosingGroup(rule?.group);
       if(group!==scope.shift||scfClosingLineDate(date,time,group)!==scope.date)return;
       const qty=Number(String(line.qtyProd??0).replace(',','.'));if(!Number.isFinite(qty)||qty<=0)return;
       const key=[date,rule.id,line.productId].join('|'),orderId=String(order.id),productId=String(line.productId);

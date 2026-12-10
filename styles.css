@@ -2724,3 +2724,47 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 /* V996: dải báo xem ngoại tuyến */
 .scf-offline-banner{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;padding:9px 12px;border:1px solid #e0b252;border-radius:10px;background:#fff6dd;color:#6b4a00;font-size:13px;line-height:1.4}
 .scf-offline-banner i{font-size:18px;margin-top:1px}
+/* V997: Tổng hợp SX điện thoại — ca nhỏ theo khu vực, danh sách dọc / bảng ngang, nút Ca tiếp */
+.production-shift-options button.area-dt::before,.production-shift-options button.area-ss::before,.production-shift-options button.area-yp::before{content:'';width:10px;height:10px;border-radius:50%;margin-right:8px;flex:none;border:1px solid #0002}
+.production-shift-options button.area-dt::before{background:#f4b183}.production-shift-options button.area-ss::before{background:#9dc3e6}.production-shift-options button.area-yp::before{background:#ffd966}
+.production-shift-options button.area-dt,.production-shift-options button.area-ss,.production-shift-options button.area-yp{justify-content:flex-start;padding-left:22px}
+.production-next-shift{min-height:40px;padding:6px 10px;border:2px solid var(--pri);border-radius:10px;background:#fff;color:var(--pri);font-weight:800;white-space:nowrap}
+.production-next-shift.on{background:var(--pri);color:#fff}
+.prod-v997-block{margin:8px 0 12px}
+.prod-v997-badge{display:inline-block;margin:0 0 4px;padding:2px 8px;border-radius:6px;background:var(--pri);color:#fff;font-size:11px;font-weight:800}
+.prod-v997-table{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;color:#000}
+.prod-v997-table th,.prod-v997-table td{border:1px solid #8c8c8c;padding:6px 5px;font-size:13px;vertical-align:middle}
+.prod-v997-table th{text-align:center;font-weight:700}
+.prod-v997-table th.l,.prod-v997-table td.p{text-align:left}
+.prod-v997-table td.p{font-weight:700;line-height:1.2}
+.prod-v997-table td.p .chev{color:var(--pri);font-size:10px}
+.prod-v997-table td.n{text-align:right;white-space:nowrap}
+.prod-v997-table td.z{color:#bbb}
+.prod-v997-table td.st{color:#7f6000}
+.prod-v997-table .need{background:#c6e0b4;font-weight:800}
+.prod-v997-table .sum{background:#f2f2f2;font-weight:800}
+.prod-v997-head th{text-align:left;background:#e2efda;font-size:13.5px}
+.prod-v997-head th.r{text-align:right}
+.prod-v997-cols th{background:#f2f2f2;font-size:11.5px;line-height:1.15}
+.prod-v997-title th{background:#5b9bd5;color:#fff;text-align:left;font-size:13.5px}
+
+.prod-v997-table th.pick{cursor:pointer;text-decoration:underline dotted}
+.prod-v997-row{cursor:pointer}
+.prod-v997-row.open td{box-shadow:inset 0 -2px 0 var(--pri)}
+.prod-v997-table tr.yellow td{background:#ffff00}
+.prod-v997-table tr.yellow td.need{background:#c6e0b4}
+.prod-v997-detail td{background:#f6fbf8;font-size:12.5px;padding:7px 9px;line-height:1.5}
+.prod-v997-odd .o{color:#7a3d00;font-weight:800}
+.prod-v997-odd .pill{display:inline-block;margin:2px 4px 0 0;padding:1px 8px;border:1px solid #e0b97a;border-radius:10px;background:#fff7ea;color:#7a3d00;font-weight:800}
+.prod-v997-table tfoot td{background:#c0dd97;font-weight:800}
+.prod-v997-grid.narrow th,.prod-v997-grid.narrow td{font-size:12px;padding:5px 3px}
+.prod-v997-grid.narrow tfoot td{font-size:11.5px;letter-spacing:-.2px}
+
+.prod-v997-more{display:flex;gap:8px;margin:4px 0 12px}
+.prod-v997-more button{flex:1;min-height:40px;border:1px dashed var(--pri);border-radius:9px;background:#fff;color:var(--pri);font-weight:800}
+.production-shift-row{display:flex;gap:6px;align-items:stretch;min-width:0}
+.production-shift-row .production-shift-picker{flex:1 1 auto;min-width:0}
+.production-shift-row .production-next-shift{flex:none;min-height:44px}
+.prod-v997-table tr.area-dt th,.prod-v997-table th.area-dt{background:#fce4d6!important}
+.prod-v997-table tr.area-ss th,.prod-v997-table th.area-ss{background:#ddebf7!important}
+.prod-v997-table tr.area-yp th,.prod-v997-table th.area-yp{background:#fff2cc!important}

@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V996';
+const SCF_BUILD_VERSION='V998';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -570,7 +570,7 @@ function App(){
   window.__SCF_UI_SETTINGS=uiSettings;
   window.__SCF_CUSTOMERS=customers||[];
   window.__SCF_PROD_SHIFTS=prodShifts||[];
-  window.__SCF_PROD_SHIFT_RULES=prodShiftRules||[];
+  window.__SCF_PROD_SHIFT_RULES=typeof scfProdShiftRulesWithSplit==='function'?scfProdShiftRulesWithSplit(prodShiftRules||[]):(prodShiftRules||[]);
   window.__SCF_SHIFTS=shifts||[];
   window.__SCF_TRIPS=allTrips||[];
   const setEmployees=mkSet(employeeStorageKey,_se);

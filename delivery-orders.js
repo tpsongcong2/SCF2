@@ -3103,7 +3103,7 @@ function DeliveryOrderTripModal({order,trips,trip,defaultDate,disabled,onConfirm
   const [productionDate,setProductionDate]=useState(toIsoDate(productionPlan.prodDate||order.prodDate||order.deliveryDate));
   const [labelDate,setLabelDate]=useState(toIsoDate(productionPlan.labelDate||order.labelDate||order.lines?.[0]?.labelDate||order.deliveryDate));
   const [labelTime,setLabelTime]=useState(productionPlan.labelTime||order.labelTime||order.lines?.[0]?.labelTime||'');
-  const rules=prodShiftRules.length?prodShiftRules:(typeof DEF_PROD_SHIFT_RULES==='undefined'?[]:DEF_PROD_SHIFT_RULES);
+  const rules=scfProdShiftRulesWithSplit(prodShiftRules.length?prodShiftRules:(typeof DEF_PROD_SHIFT_RULES==='undefined'?[]:DEF_PROD_SHIFT_RULES));
   // V975: đơn ≥2 sản phẩm → chọn đổi ca SX cho cả đơn hay riêng từng sản phẩm.
   const orderLines=order.lines||[],canSplitLines=orderLines.length>1&&!order.warehouseMerged;
   const allLineKeys=orderLines.map((line,i)=>scfProductionLineKey(line,i));
@@ -3123,6 +3123,7 @@ function DeliveryOrderTripModal({order,trips,trip,defaultDate,disabled,onConfirm
   const autoPlan=productionEditMode==='auto'?scfTripProductionPlan(autoDraft,getProdShiftForOrder(autoDraft,prodShifts,customers),trips,rules):null;
   const displayPlan=productionEditMode==='auto'&&(productionChoice==='auto'||tripId!==String(trip?.id||''))?autoPlan:productionPlan;
   const displayedRule=rules.find(rule=>String(rule.id)===String(displayPlan?.prodWorkShiftId||''))||rules.find(rule=>rule.start===displayPlan?.prodTime)||currentRule;
+  const shownRuleName=(displayedRule&&scfProdSplitParentKind(displayedRule)&&productionPlan.shift?.name)||displayedRule?.name||productionPlan.shift?.name||'';
   const timingDisabled=disabled||saving||productionLocked||productionEditMode!=='manual';
   const toggleProductionMode=()=>{
     if(productionEditMode==='auto'){
@@ -3174,9 +3175,10 @@ function DeliveryOrderTripModal({order,trips,trip,defaultDate,disabled,onConfirm
       h(F,{label:compactWidth?'SX':'Ngày SX'},h('input',{type:'date','data-no-auto-picker':'1','aria-label':'Ngày SX khi chuyển chuyến',title:'Ngày SX',value:productionEditMode==='auto'?toIsoDate(displayPlan?.prodDate||''):productionDate,disabled:timingDisabled,onChange:e=>{manualTiming();setProductionDate(e.target.value);}})),
       h(F,{label:'Ca SX'},
         h('select',{'aria-label':'Ca SX khi chuyển chuyến',value:productionChoice,disabled:timingDisabled,onChange:e=>{setProductionChoice(e.target.value);if(e.target.value==='auto')setProductionEditMode('auto');setError('');}},
-          h('option',{value:'keep'},displayedRule?.name||productionPlan.shift?.name||'Ca SX hiện tại'),
-          h('option',{value:'auto'},'Theo chuyến giao'+(displayedRule?.name?' · '+displayedRule.name:'')),h('option',{value:'',disabled:true},'Chọn ca SX'),
-          rules.filter(rule=>rule.active!==false).map(rule=>h('option',{key:rule.id,value:rule.id},rule.name)))),
+          h('option',{value:'keep'},shownRuleName||'Ca SX hiện tại'),
+          h('option',{value:'auto'},'Theo chuyến giao'+(shownRuleName?' · '+shownRuleName:'')),h('option',{value:'',disabled:true},'Chọn ca SX'),
+          // V998: từ ngày tách ca chọn thẳng ca nhỏ (2H/3H/4H, 14H/14H30); ngày trước đó giữ ca cũ.
+          rules.filter(rule=>rule.active!==false&&(scfProdSplitActiveDate(vnDateFromISO(productionDate))?!scfProdSplitParentKind(rule):!rule.splitParentId)).map(rule=>h('option',{key:rule.id,value:rule.id},rule.name)))),
       h(F,{label:compactWidth?'Tem':'Ngày tem'},h('input',{type:'date','data-no-auto-picker':'1','aria-label':'Ngày in tem khi chuyển chuyến',title:'Ngày tem',value:productionEditMode==='auto'?toIsoDate(displayPlan?.labelDate||''):labelDate,disabled:timingDisabled,onChange:e=>{manualTiming();setLabelDate(e.target.value);}})),
       h(F,{label:compactWidth?'Giờ':'Giờ tem'},h('input',{type:'time','aria-label':'Giờ in tem khi chuyển chuyến',title:'Giờ tem',value:productionEditMode==='auto'?(displayPlan?.labelTime||''):labelTime,disabled:timingDisabled,onChange:e=>{manualTiming();setLabelTime(e.target.value);}}))),
     productionLocked&&h('p',{role:'alert'},'Ca SX và lịch in tem đã khóa vì chuyến đã giao lái xe.'),

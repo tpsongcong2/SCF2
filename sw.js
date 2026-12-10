@@ -1,4 +1,4 @@
-const CACHE = 'scf-v996';
+const CACHE = 'scf-v998';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,7 @@ const ASSETS = [
   './vendor/supabase.min.js?v=358',
   './vendor/react.production.min.js?v=358',
   './vendor/react-dom.production.min.js?v=358',
-  './styles.css?v=996',
+  './styles.css?v=997',
   './runtime.js?v=910',
   './storage.js?v=996',
   './android-print.js?v=860',
@@ -33,7 +33,7 @@ const ASSETS = [
   './invoice-inbox.js?v=722',
   './asset-documents.js?v=860',
   './catalogs.js?v=994',
-  './production-shifts.js?v=860',
+  './production-shifts.js?v=997',
   './organization.js?v=568',
   './notifications.js?v=924',
   './user-guide.js?v=645',
@@ -48,8 +48,8 @@ const ASSETS = [
   './auth-workforce.js?v=971',
   './quotations.js',
   './finance.js?v=927',
-  './accounting-mobile.js?v=945',
-  './delivery-orders.js?v=976',
+  './accounting-mobile.js?v=998',
+  './delivery-orders.js?v=998',
   './delivery-fast-entry.js?v=751',
   './delivery-catalog-edit.js?v=733',
   './qrcode.min.js?v=357',
@@ -64,18 +64,18 @@ const ASSETS = [
   './driver-mobile-preview.js?v=989',
   './delivery-excel.js?v=718',
   './vendor/exceljs-4.4.0.min.js',
-  './production-closing-domain.js?v=644',
+  './production-closing-domain.js?v=998',
   './production-closing.js?v=593',
   './summary-cache.js?v=887',
   './production-alerts.js?v=924',
   './attendance-reminders.js?v=924',
-  './production.js?v=961',
+  './production.js?v=998',
   './production-recipes.js?v=590',
   './production-assignments.js?v=644',
   './permissions.js?v=984',
   './split-view.js?v=904',
   './permission-settings.js?v=977',
-  './app.js?v=996',
+  './app.js?v=998',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
@@ -88,7 +88,7 @@ const ASSETS = [
 // thật sự cần tới; tránh tải lặp toàn bộ ứng dụng và ba bản font ngay lần mở đầu.
 const PRECACHE_ASSETS = [
   './index.html',
-  './styles.css?v=996',
+  './styles.css?v=997',
   './vendor/tabler-icons.min.css?v=394'
 ];
 
