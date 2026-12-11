@@ -75,6 +75,9 @@ const UI_FONT_SCOPE_OPTIONS=[
   {key:'invoiceqty',label:'Cột SL HĐ',note:'Số lượng hóa đơn trong bảng đơn hàng trên máy tính và điện thoại.',sample:'SL HĐ: 115'},
   {key:'header',label:'Tiêu đề bảng',note:'Tên cột của bảng và các tiêu đề hàng dữ liệu.',sample:'Địa điểm giao / Ngày / Giờ'},
   {key:'badge',label:'Nhãn trạng thái',note:'Badge, số lượng, trạng thái và chip phân quyền.',sample:'Đang hoạt động / Admin'},
+  // V1013: Tổng hợp SX — khi bấm tên sản phẩm để xem mã lẻ.
+  {key:'prodshift',label:'Tổng hợp SX: tên ca khi xem mã lẻ',note:'Dòng tên ca "Đêm sớm 2H (ĐT) · Đặt … · … mã chẵn + … lẻ" khi mở xem mã lẻ.',sample:'Đêm sớm 2H (ĐT) · Đặt 207,5 · 16 mã chẵn + 7 lẻ'},
+  {key:'prodcode',label:'Tổng hợp SX: mã chẵn / mã lẻ',note:'Dòng "16 mã chẵn" và các ô "1 mã 3 kg" khi mở xem mã lẻ.',sample:'16 mã chẵn · 1 mã 3 kg · 3 mã 5 kg'},
 ];
 const DEF_UI_SETTINGS={
   fontFamily:UI_FONT_FAMILY_OPTIONS[0].value,
@@ -89,7 +92,9 @@ const DEF_UI_SETTINGS={
     orderqty:{size:13,mode:'bold',fontFamily:UI_FONT_FAMILY_OPTIONS[0].value},
     invoiceqty:{size:13,mode:'bold',fontFamily:UI_FONT_FAMILY_OPTIONS[0].value},
     header:{size:12,mode:'bold',fontFamily:UI_FONT_FAMILY_OPTIONS[0].value},
-    badge:{size:11,mode:'bold',fontFamily:UI_FONT_FAMILY_OPTIONS[0].value}
+    badge:{size:11,mode:'bold',fontFamily:UI_FONT_FAMILY_OPTIONS[0].value},
+    prodshift:{size:13,mode:'bold',fontFamily:UI_FONT_FAMILY_OPTIONS[0].value},
+    prodcode:{size:16,mode:'bold',fontFamily:UI_FONT_FAMILY_OPTIONS[0].value}
   }
 };
 const DEF_PRINT_TEMPLATE_SETTINGS={labelTemplates:[],orderTemplates:[]};

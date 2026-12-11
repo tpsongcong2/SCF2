@@ -57,6 +57,11 @@ function canViewProductionSourceOrders(user){
 function canViewProductionShiftWeight(user){
   return ['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase())||user?.productionShiftWeight===true;
 }
+// V1013: quyền riêng xem khối lượng theo loại (BÚN / PHỞ / BÁNH CUỐN); hàng TỔNG cuối bảng chỉ Admin.
+function canViewProductionFamilyWeight(user){
+  return ['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase())||user?.productionFamilyWeight===true;
+}
+function canViewProductionTotalRow(user){return ['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase());}
 // V951: công tắc Samsung / Điềm Thụy trong Tổng hợp sản xuất. Mặc định chỉ Admin; cấp thêm bằng productionTripGroup.
 function canUseProductionTripGroup(user){
   return ['admin','administrator'].includes(String(user?.role||'').trim().toLowerCase())||user?.productionTripGroup===true;
@@ -409,7 +414,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
   const tripGroup=canTripGroup?tripGroupChoice:'all';
   const changeTripGroup=value=>setTripGroupChoice(value);
   const canEditActual=!snapshotReadOnly&&canWrite(currentUser?.role,'prodsummary',currentUser?.permLevels);
-  const showShiftWeight=canViewProductionShiftWeight(currentUser);
+  const showShiftWeight=canViewProductionShiftWeight(currentUser),showFamilyWeight=canViewProductionFamilyWeight(currentUser),showTotalRow=canViewProductionTotalRow(currentUser);
   const showSourceOrders=canViewProductionSourceOrders(currentUser);
   const canCheckSource=canEditActual&&['admin','administrator','manager'].includes(String(currentUser?.role||'').toLowerCase());
   const[openOrderRows,setOpenOrderRows]=useState(()=>new Set());
@@ -612,7 +617,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
           return out;
         })),
         // V999: dòng TỔNG (tổng kg) theo quyền Xem tổng khối lượng ca, giống ô Tổng phía trên.
-        showShiftWeight&&h('tfoot',null,h('tr',null,h('td',null,'TỔNG'),h('td',{className:'n'},v997Num(total(v997Qty))),h('td',{className:'n'},v997Num(total(v997Stock))),h('td',{className:'n'},v997Num(total(v997Need))),h('td',{className:'n'},codes+' mã')))));
+        showTotalRow&&h('tfoot',null,h('tr',null,h('td',null,'TỔNG'),h('td',{className:'n'},v997Num(total(v997Qty))),h('td',{className:'n'},v997Num(total(v997Stock))),h('td',{className:'n'},v997Num(total(v997Need))),h('td',{className:'n'},codes+' mã')))));
   };
   const v997ColLabel=rule=>{const name=scfProductionShortShiftName(rule.name),m=name.match(/sớm\s+(\S+)\s*\(([^)]+)\)/i);if(m)return [m[1],m[2]];const parts=name.split(/\s+/);return [parts[0],parts.slice(1).join(' ')];};
   const groupTable=(groupName,list)=>{
@@ -639,7 +644,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
           }))));
         return out;
       })),
-      showShiftWeight&&h('tfoot',null,h('tr',null,h('td',null,'TỔNG'),groupRules.map(rule=>h('td',{key:rule.id,className:'n'},v997Num(cell(list.filter(row=>String(row.shift)===String(rule.id)),v997Qty)))),h('td',{className:'n'},v997Num(cell(list,v997Qty))),h('td',{className:'n'},v997Num(cell(list,v997Stock))),h('td',{className:'n'},v997Num(cell(list,v997Need)))))));
+      showTotalRow&&h('tfoot',null,h('tr',null,h('td',null,'TỔNG'),groupRules.map(rule=>h('td',{key:rule.id,className:'n'},v997Num(cell(list.filter(row=>String(row.shift)===String(rule.id)),v997Qty)))),h('td',{className:'n'},v997Num(cell(list,v997Qty))),h('td',{className:'n'},v997Num(cell(list,v997Stock))),h('td',{className:'n'},v997Num(cell(list,v997Need)))))));
   };
   const v997Groups=[...new Map(rows.map(row=>[String(row.shiftGroup||row.rule?.group||'Chưa xác định'),true])).keys()];
   /* V1003: bỏ qua ca không có đơn → bấm Ca tiếp là ra ngay số liệu ca kế tiếp có đơn */
@@ -689,8 +694,8 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     h('button',{type:'button',className:'bp production-summary-print','data-scf-action':'view',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}),' In đơn sản xuất tổng'),
     rows.length>0&&h('div',{className:'production-mobile-only production-unified-summary prod-v997'},
       h('div',{className:'production-mobile-scope'},h('b',null,scopeLabel),showShiftWeight&&h('strong',{className:'production-scope-weight','aria-label':unknownWeightLines?'Tổng khối lượng đã quy đổi, còn dòng thiếu quy cách':'Tổng khối lượng quy đổi'},(unknownWeightLines?'Đã quy đổi: ':'Tổng: ')+totalWeightKg.toLocaleString('vi-VN',{maximumFractionDigits:3})+' kg')),
-      showShiftWeight&&unknownWeightLines>0&&h('small',{className:'production-weight-warning',role:'status'},unknownWeightLines+' dòng chưa có khối lượng quy đổi. Cần khai báo kg/đơn vị trong danh mục sản phẩm để tính đủ tổng.'),
-      showShiftWeight&&h('div',{className:'production-family-weights','aria-label':'Khối lượng theo loại sản phẩm'},...familyWeights.map(family=>h('span',{key:family.rank},family.label+': ',h('b',null,stockQtyText(family.kg)+' kg')))),
+      (showShiftWeight||showFamilyWeight)&&unknownWeightLines>0&&h('small',{className:'production-weight-warning',role:'status'},unknownWeightLines+' dòng chưa có khối lượng quy đổi. Cần khai báo kg/đơn vị trong danh mục sản phẩm để tính đủ tổng.'),
+      showFamilyWeight&&h('div',{className:'production-family-weights','aria-label':'Khối lượng theo loại sản phẩm'},...familyWeights.map(family=>h('span',{key:family.rank},family.label+': ',h('b',null,stockQtyText(family.kg)+' kg')))),
       ...v997Content,
       tripGroupLabel&&h('small',{className:'production-mobile-footnote production-trip-group-note'},'Đang xem riêng nhóm '+tripGroupLabel+': chỉ tính đơn thuộc chuyến '+tripGroupLabel+' (đơn chưa xếp chuyến tính theo khu vực địa điểm). Tồn được trừ vào nhóm đang xem.'),
       h('small',{className:'production-mobile-footnote'},'SL cần SX = SL đặt − Tồn sử dụng (tối thiểu 0). Đêm lấy tồn 1h. Chiều lấy tồn 9h; sau 13h, nếu đã cập nhật thì thay bằng tồn 13h cùng ngày. Không cộng tồn 9h và 13h. Phân bổ cho Sớm trước, Muộn chỉ dùng phần còn lại. Mã lẻ tính từng dòng đơn.')

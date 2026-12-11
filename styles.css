@@ -2856,3 +2856,12 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .scf-usage-col-fill.scf-health-unknown{background:#cbd5e1}
 .scf-server-down-banner{position:sticky;top:0;z-index:1500;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#fff1f0;border-bottom:2px solid #d9534f;color:#9b1c13;font-weight:700;font-size:14px}
 .scf-server-down-banner a,.scf-server-down-banner button{font-weight:700}
+/* V1013: dấu ▼/▲ xuống dòng, nằm giữa cột sản phẩm */
+@media (max-width:768px),(orientation:landscape) and (max-height:520px){
+  .prod-v997-table td.p .chev{text-align:center}
+}
+/* V1013: cỡ / kiểu chữ tên ca và mã lẻ chỉnh trong Cài đặt giao diện → font */
+.prod-v997-detail .prod-v997-part{font-size:var(--ui-prodshift-size,13px);font-weight:var(--ui-prodshift-weight,800);font-style:var(--ui-prodshift-style,normal);font-family:var(--ui-prodshift-family,inherit)}
+.prod-v997-detail td{font-size:var(--ui-prodcode-size,16px);font-family:var(--ui-prodcode-family,inherit)}
+.prod-v997-detail .prod-v997-odd .pill{font-size:var(--ui-prodcode-size,16px);font-weight:var(--ui-prodcode-weight,800);font-style:var(--ui-prodcode-style,normal)}
+.prod-v997-detail .production-source-section{font-size:13px;font-family:var(--ui-base-family,inherit)}
