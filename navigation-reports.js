@@ -2098,6 +2098,44 @@ function scfHealthAlert(health){
   if(cur.level==='warn')return {level:'warn',text:'RAM máy chủ đang căng ('+cur.reasons.join('; ')+').'};
   return null;
 }
+// V1014: tách dữ liệu đơn & chuyến — bước 2: công tắc (luôn TẮT ở bản này) + CHẠY THỬ (chỉ đếm, không chuyển dữ liệu).
+async function scfArchiveCall(operation,extra={}){
+  const {data,error}=await invokeScfAuth({body:{action:'order_archive',operation,...extra}},60000);
+  if(error)throw Error(error.message||'Máy chủ chưa trả lời.');
+  if(data?.error)throw Error(data.error);
+  return data||{};
+}
+function scfArchiveMb(bytes){const n=Number(bytes)||0;return (n/1048576).toFixed(n>=10485760?1:2).replace('.',',')+' MB';}
+function scfArchiveVnDate(value){const s=String(value||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(s)?s.split('-').reverse().join('/'):'—';}
+function ScfArchivePanel(){
+  const[info,setInfo]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[plan,setPlan]=useState(null);
+  const load=async()=>{setError('');try{const d=await scfArchiveCall('status');setInfo(d);if(!plan&&d.lastRun?.mode==='dry_run')setPlan({...d.lastRun.result,at:d.lastRun.at,actor:d.lastRun.actor});}catch(e){setError(e.message);}};
+  useEffect(()=>{load();},[]);
+  const dryRun=async()=>{setBusy('dry');setError('');try{const d=await scfArchiveCall('dry_run');setPlan({...d.plan,at:new Date().toISOString()});await load();}catch(e){setError(e.message);}finally{setBusy('');}};
+  const state=info?.state;
+  const row=(label,p)=>p&&h('tr',{key:label},h('td',null,h('b',null,label)),
+    h('td',null,(Number(p.total)||0).toLocaleString('vi-VN'),h('div',{className:'scf-archive-sub'},scfArchiveMb(p.bytesTotal))),
+    h('td',null,h('span',{style:{color:'#16835d',fontWeight:700}},(Number(p.keep)+Number(p.undated||0)).toLocaleString('vi-VN')),h('div',{className:'scf-archive-sub'},scfArchiveMb(p.bytesKeep)+(p.oldestKeep?' · từ '+scfArchiveVnDate(p.oldestKeep):''))),
+    h('td',null,h('span',{style:{color:'#185FA5',fontWeight:700}},(Number(p.move)||0).toLocaleString('vi-VN')),h('div',{className:'scf-archive-sub'},scfArchiveMb(p.bytesMove)+(p.newestMove?' · đến '+scfArchiveVnDate(p.newestMove):''))),
+    h('td',null,(p.months||[]).map(m=>h('div',{key:m.month,className:'scf-archive-sub'},'Tháng '+m.month.slice(5)+'/'+m.month.slice(0,4)+': '+Number(m.count).toLocaleString('vi-VN')+' · '+scfArchiveMb(m.bytes)))));
+  const pct=plan?.orders?.bytesTotal?Math.round(100-(Number(plan.orders.bytesKeep)/Number(plan.orders.bytesTotal))*100):null;
+  return h('div',{className:'card scf-archive-panel'},
+    h('div',{className:'scf-usage-section-title'},'Tách dữ liệu đơn & chuyến (giữ '+(state?.keepDays||7)+' ngày, phần cũ chuyển sang kho lưu theo tháng)'),
+    h('div',{className:'scf-archive-head'},
+      h('span',{className:'scf-archive-switch off'},h('i',{className:'ti ti-toggle-left'}),' Công tắc: TẮT'),
+      h('span',{className:'scf-archive-note'},'Bước 2 — chỉ chạy thử để đếm, chưa chuyển dữ liệu. Công tắc mở ở bước 4 sau khi app đọc được kho lưu.'),
+      h('button',{className:'bp',type:'button',disabled:!!busy||!info?.ready,onClick:dryRun},h('i',{className:'ti '+(busy==='dry'?'ti-refresh spin':'ti-player-play')}),busy==='dry'?' Đang chạy thử…':' Chạy thử (chỉ đếm)')),
+    error&&h('div',{className:'scf-usage-alert danger'},h('i',{className:'ti ti-alert-triangle'}),' ',error),
+    info&&!info.ready&&h('div',{className:'scf-usage-alert warn'},h('i',{className:'ti ti-database-cog'}),' ',info.error||'Chưa chạy SQL V1014.'),
+    plan&&h(React.Fragment,null,
+      h('div',{className:'scf-archive-meta'},'Lần chạy thử: '+new Date(plan.at||plan.generatedAt).toLocaleString('vi-VN')+(plan.actor?' · '+plan.actor:'')+' · Hôm nay '+scfArchiveVnDate(plan.today)+' · giữ đơn/chuyến có ngày giao từ '+scfArchiveVnDate(plan.cutoff)+' trở đi'+(plan.durationMs?' · '+plan.durationMs+' ms':'')),
+      pct!==null&&h('div',{className:'scf-usage-alert ok'},h('i',{className:'ti ti-chart-arrows-vertical'}),' Khối đơn hằng ngày sẽ giảm từ '+scfArchiveMb(plan.orders.bytesTotal)+' còn '+scfArchiveMb(plan.orders.bytesKeep)+' (nhẹ hơn '+pct+'%).'),
+      h('div',{className:'tw'},h('table',null,
+        h('thead',null,h('tr',null,...['Nhóm','Tổng hiện có','Giữ lại','Sẽ chuyển sang kho lưu','Theo tháng'].map(c=>h('th',{key:c},c)))),
+        h('tbody',null,row('Đơn hàng',plan.orders),row('Chuyến giao hàng',plan.trips)))),
+      (plan.warnings||[]).length>0&&h('div',{className:'scf-usage-alerts',style:{marginTop:10}},plan.warnings.map((w,i)=>h('div',{key:i,className:'scf-usage-alert info'},h('i',{className:'ti ti-info-circle'}),' ',w))),
+      h('div',{className:'scf-archive-note',style:{marginTop:8}},'Chạy thử chỉ đọc dữ liệu, không thay đổi gì. Nên bấm vào giờ vắng người dùng vì máy chủ phải đọc toàn bộ đơn một lần.')));
+}
 // V948: Báo cáo dung lượng & hạn mức Supabase — đủ chỉ tiêu gói, dự báo cuối kỳ, cảnh báo tăng đột biến.
 // Không tải toàn bộ dữ liệu app về máy nữa (trước V948 trang này tải ~26 MB mỗi lần mở): dung lượng từng nhóm do máy chủ đo.
 function SupabaseUsageReportTab(){
@@ -2243,6 +2281,7 @@ function SupabaseUsageReportTab(){
             h('td',null,h('code',null,a.action)),h('td',null,(Number(a.requests)||0).toLocaleString('vi-VN')),h('td',null,(Number(a.errors)||0).toLocaleString('vi-VN')),
             h('td',null,scfUsageBytes(out)),h('td',null,scfUsageBytes(raw)),h('td',null,raw>out?Math.round(100-out*100/raw)+'%':'—'),
             h('td',null,totalOut?(out*100/totalOut).toFixed(1).replace('.',',')+'%':'—'));}))))),
+      h(ScfArchivePanel),
       Array.isArray(usage.kvSizes)&&h('div',{className:'card'},
         h('div',{className:'scf-usage-section-title'},'Dung lượng từng nhóm dữ liệu (đo trên máy chủ)'),
         h('div',{className:'tw'},h('table',null,

@@ -1,4 +1,4 @@
-const CACHE = 'scf-v1013';
+const CACHE = 'scf-v1014';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,7 @@ const ASSETS = [
   './vendor/supabase.min.js?v=358',
   './vendor/react.production.min.js?v=358',
   './vendor/react-dom.production.min.js?v=358',
-  './styles.css?v=1013',
+  './styles.css?v=1014',
   './runtime.js?v=910',
   './storage.js?v=996',
   './android-print.js?v=1008',
@@ -42,7 +42,7 @@ const ASSETS = [
   './operations.js?v=1013',
   './personnel.js?v=638',
   './goods-inventory.js?v=991',
-  './navigation-reports.js?v=1012',
+  './navigation-reports.js?v=1014',
   './order-detail.js?v=927',
   './delivery-shifts.js?v=939',
   './auth-workforce.js?v=971',
@@ -75,7 +75,7 @@ const ASSETS = [
   './permissions.js?v=984',
   './split-view.js?v=904',
   './permission-settings.js?v=1013',
-  './app.js?v=1013',
+  './app.js?v=1014',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
@@ -88,7 +88,7 @@ const ASSETS = [
 // thật sự cần tới; tránh tải lặp toàn bộ ứng dụng và ba bản font ngay lần mở đầu.
 const PRECACHE_ASSETS = [
   './index.html',
-  './styles.css?v=1013',
+  './styles.css?v=1014',
   './vendor/tabler-icons.min.css?v=394'
 ];
 
