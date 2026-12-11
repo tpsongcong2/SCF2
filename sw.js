@@ -1,4 +1,4 @@
-const CACHE = 'scf-v1011';
+const CACHE = 'scf-v1012';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,7 @@ const ASSETS = [
   './vendor/supabase.min.js?v=358',
   './vendor/react.production.min.js?v=358',
   './vendor/react-dom.production.min.js?v=358',
-  './styles.css?v=1011',
+  './styles.css?v=1012',
   './runtime.js?v=910',
   './storage.js?v=996',
   './android-print.js?v=1008',
@@ -42,7 +42,7 @@ const ASSETS = [
   './operations.js?v=957',
   './personnel.js?v=638',
   './goods-inventory.js?v=991',
-  './navigation-reports.js?v=950',
+  './navigation-reports.js?v=1012',
   './order-detail.js?v=927',
   './delivery-shifts.js?v=939',
   './auth-workforce.js?v=971',
@@ -67,7 +67,7 @@ const ASSETS = [
   './production-closing-domain.js?v=998',
   './production-closing.js?v=593',
   './summary-cache.js?v=887',
-  './production-alerts.js?v=924',
+  './production-alerts.js?v=1012',
   './attendance-reminders.js?v=924',
   './production.js?v=1009',
   './production-recipes.js?v=590',
@@ -75,7 +75,7 @@ const ASSETS = [
   './permissions.js?v=984',
   './split-view.js?v=904',
   './permission-settings.js?v=977',
-  './app.js?v=1011',
+  './app.js?v=1012',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
@@ -88,7 +88,7 @@ const ASSETS = [
 // thật sự cần tới; tránh tải lặp toàn bộ ứng dụng và ba bản font ngay lần mở đầu.
 const PRECACHE_ASSETS = [
   './index.html',
-  './styles.css?v=1011',
+  './styles.css?v=1012',
   './vendor/tabler-icons.min.css?v=394'
 ];
 
@@ -168,7 +168,7 @@ self.addEventListener('push',event=>{
    await scfPushOwnerWrite;
    const owner=await (await (await caches.open(SCF_PUSH_STATE)).match(scfPushOwnerKey))?.text();
    if(owner!==String(data.employeeId))return;
-   const page=['attendance','attendance_today'].includes(data.page)?data.page:'attendance';
+   const page=['attendance','attendance_today','dbusage'].includes(data.page)?data.page:'attendance';
    await self.registration.showNotification('SCFOOD · '+String(data.title||'Nhắc chấm công').slice(0,80),{
     body:String(data.body||'Mở SCFOOD để chấm công.').slice(0,250),icon:new URL('./icon-192.png',self.registration.scope).href,
     badge:new URL('./icon-192.png',self.registration.scope).href,tag:'scf-attendance-'+String(data.eventId),renotify:false,

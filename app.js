@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1011';
+const SCF_BUILD_VERSION='V1012';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -272,7 +272,7 @@ function scfLoadOptionalScript(name,url,failMessage='Chưa tải được công 
 // Sửa một tệp dưới đây thì tăng ?v= tại đây (không còn trong index.html; sw.js vẫn lưu sẵn để dùng khi mất mạng).
 // V921: đơn giải trình tải ngầm khi mở trang chấm công (trang hiện ngay, không chờ).
 const SCF_ATTENDANCE_REQUESTS_SCRIPT='./attendance-requests.js?v=925';
-const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=916'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=950'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=927'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
+const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=916'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=1012'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=927'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
 const SCF_LAZY_PAGE_SCRIPTS={attendance_closing:['attendance-closing.js'],work_schedule:['work-schedule.js'],attendance_today:['attendance-today.js'],workrules:['work-rules.js'],driverprintlog:['driver-print-history.js'],attp_audit:['attp-audit.js','attp-documents.js'],attp_claims:['attp-audit.js','attp-documents.js'],attp_process:['attp-audit.js','attp-documents.js'],attp_standards:['attp-audit.js','attp-documents.js'],attp_daily:['attp-audit.js','attp-documents.js'],attp_legal:['attp-audit.js','attp-documents.js'],personnel:['personnel.js'],depts:['organization.js'],customers:['organization.js'],areas:['organization.js'],workcats:['organization.js'],tasks:['organization.js'],notifications:['notifications.js'],userguide:['user-guide.js'],nccs:['navigation-reports.js'],nccgoods:['navigation-reports.js'],purchaseorders:['navigation-reports.js'],purchasegoods:['navigation-reports.js'],fuelpurchases:['navigation-reports.js'],fuelreport:['navigation-reports.js'],purchasereport:['navigation-reports.js'],maintreport:['navigation-reports.js'],materialusage:['navigation-reports.js'],powderdebtreport:['navigation-reports.js'],orderdetail:['order-detail.js'],salesreport:['navigation-reports.js'],marketsales:['navigation-reports.js'],invoicereport:['navigation-reports.js'],prodreport:['production-closing.js'],prodbom:['production-recipes.js'],prodsummary:['production-closing.js'],syncreport:['navigation-reports.js'],dbusage:['navigation-reports.js'],split:['navigation-reports.js','production-closing.js']};
 async function scfLoadPageScripts(page){
   // Nạp tuần tự theo thứ tự cũ trong index.html (attp-audit trước attp-documents).
@@ -348,6 +348,43 @@ const PICONS = {
   cashflowreport:'ti-cash-banknote', powderdebtreport:'ti-report-money', syncreport:'ti-cloud-data-connection', dbusage:'ti-database', purchasegoods:'ti-packages', fuelpurchases:'ti-gas-station', utilityexpenses:'ti-bolt', fuelreport:'ti-gas-station', maintreport:'ti-tool', materialusage:'ti-chart-histogram',
   maint_vehicle:'ti-car', maint_machine:'ti-settings'
 };
+
+// V1012: kiểm tra máy chủ mỗi 60 giây (chỉ tài khoản Admin, khi app đang mở và máy có mạng).
+// 3 lần liên tiếp không trả lời / lỗi 5xx → báo máy chủ có thể đang treo, kèm nút mở trang Restart project.
+const SCF_SERVER_DOWN_AFTER=3;
+function scfServerDownNext(state,result,nowMs){
+  if(result==='ok')return {fails:0,since:0};
+  if(result==='skip')return state;
+  return {fails:state.fails+1,since:state.since||nowMs};
+}
+function ScfServerDownBanner(){
+  const[state,setState]=useState({fails:0,since:0});
+  const[hidden,setHidden]=useState(0);
+  useEffect(()=>{
+    let stopped=false,busy=false;
+    const probe=async()=>{
+      if(stopped||busy||document.hidden)return;
+      if(typeof navigator!=='undefined'&&navigator.onLine===false){setState(prev=>scfServerDownNext(prev,'skip',Date.now()));return;}
+      busy=true;let result='fail';
+      try{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+        const res=await fetch(SUPA_URL+'/auth/v1/health',{headers:{apikey:SUPA_KEY},cache:'no-store',signal:controller.signal});clearTimeout(timer);
+        result=res.ok?'ok':res.status>=500?'fail':'ok';}
+      catch{result=typeof navigator!=='undefined'&&navigator.onLine===false?'skip':'fail';}
+      finally{busy=false;}
+      if(!stopped)setState(prev=>scfServerDownNext(prev,result,Date.now()));
+    };
+    const timer=setInterval(probe,60000);document.addEventListener('visibilitychange',probe);
+    return()=>{stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',probe);};
+  },[]);
+  if(state.fails<SCF_SERVER_DOWN_AFTER||hidden===state.since)return null;
+  const minutes=Math.max(1,Math.round((Date.now()-state.since)/60000));
+  const at=new Date(state.since).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+  return h('div',{className:'scf-server-down-banner',role:'alert'},
+    h('i',{className:'ti ti-server-off','aria-hidden':true}),
+    h('span',null,'Máy chủ Supabase không phản hồi từ '+at+' (khoảng '+minutes+' phút). Nếu mạng của máy này vẫn tốt và tình trạng kéo dài quá 5 phút: Supabase → Settings → General → Restart project (không mất dữ liệu).'),
+    h('a',{className:'bp',href:typeof scfSupabaseRestartUrl==='function'?scfSupabaseRestartUrl():'https://supabase.com/dashboard',target:'_blank',rel:'noopener'},'Mở trang Restart'),
+    h('button',{type:'button',onClick:()=>setHidden(state.since)},'Ẩn'));
+}
 
 function SyncStatus(){
   const[state,setState]=useState(()=>window.scfGetSyncState?window.scfGetSyncState():{status:navigator.onLine?'idle':'offline',pending:0});
@@ -1342,6 +1379,8 @@ canAccess(cu.role,'cashflowreport',cu.permissions)&&page==='cashflowreport'&&h(F
         cu.role==='admin'&&!isFaceMask&&typeof ScfUsageAlertBanner==='function'&&h(ScfUsageAlertBanner,{key:'usage-'+cu.id,onOpen:()=>setPage('dbusage')}),
         // V969: cảnh báo máy lệch giờ so với máy chủ (mọi tài khoản).
         typeof ScfClockSkewBanner==='function'&&h(ScfClockSkewBanner,{key:'clock-'+cu.id}),
+        // V1012: Admin — máy chủ Supabase không phản hồi vài phút → hiện hướng dẫn Restart project.
+        !offlineInfo&&['admin','administrator'].includes(String(cu.role||'').toLowerCase())&&h(ScfServerDownBanner,{key:'down-'+cu.id}),
         offlineInfo&&h('div',{className:'scf-offline-banner',role:'status'},h('i',{className:'ti ti-cloud-off','aria-hidden':true}),h('span',null,h('b',null,'Mất mạng — chỉ xem.'),' Dữ liệu lưu lúc '+scfOfflineStampText(offlineInfo.savedAt)+' (đơn hôm qua → ngày mai), không sửa được. Có mạng lại app tự tải dữ liệu mới.')),
         !pageReady&&page==='prodsummary'&&canOpenCurrentPage(cu)&&preparedProductionPage?.ownerKey===scfQuickSummaryAccessKey(cu)?h('div',null,h('p',{className:'summary-cache-updated',role:'status'},'Bản đã lưu · Cập nhật lúc '+scfSummaryUpdatedLabel(preparedProductionPage.updatedAt)+' · Đang đối chiếu dữ liệu mới…'),pageError&&h('p',{role:'alert'},pageError),h(ProductionSummaryTab,{...preparedProductionPage.payload.data,currentUser:cu,preparedRows:preparedProductionPage.payload.rows,preparedDate:preparedProductionPage.payload.date,snapshotReadOnly:true})):!pageReady?h('div',{className:'card',role:pageError?'alert':'status',style:{padding:24}},
           h('p',null,pageError||'Đang tải dữ liệu '+(PTITLES[page]||'màn hình')+'…'),

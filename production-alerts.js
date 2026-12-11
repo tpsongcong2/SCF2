@@ -38,7 +38,7 @@ async function scfDetachProductionPush(){
 function useProductionPushIdentity(user,onOpen,onOpenPage){
  const openRef=useRef(onOpen);openRef.current=onOpen;
  const openPageRef=useRef(onOpenPage);openPageRef.current=onOpenPage;
- const safePage=page=>['attendance','attendance_today'].includes(page)?page:'attendance';
+ const safePage=page=>['attendance','attendance_today','dbusage'].includes(page)?page:'attendance';
  const allowed=!!user&&user.active!==false&&user.disabled!==true;
  useEffect(()=>{
   if(!('serviceWorker' in navigator))return;

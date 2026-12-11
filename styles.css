@@ -2849,3 +2849,10 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
   .prod-v997-table td.p .chev{display:block;margin-top:3px;font-size:15px;line-height:1}
   .prod-v997-table td.p[role=button]{padding-top:9px;padding-bottom:9px}
 }
+/* V1012: RAM máy chủ */
+.scf-health-card .scf-health-restart{display:inline-flex;align-items:center;gap:4px;margin-top:8px;padding:6px 10px;text-decoration:none;font-weight:700}
+.scf-usage-col-fill.scf-health-warn{background:#e0a030}
+.scf-usage-col-fill.scf-health-danger{background:#d9534f}
+.scf-usage-col-fill.scf-health-unknown{background:#cbd5e1}
+.scf-server-down-banner{position:sticky;top:0;z-index:1500;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#fff1f0;border-bottom:2px solid #d9534f;color:#9b1c13;font-weight:700;font-size:14px}
+.scf-server-down-banner a,.scf-server-down-banner button{font-weight:700}

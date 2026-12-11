@@ -2072,6 +2072,32 @@ function SyncDataReportTab(){
   );
 }
 
+// V1012: RAM máy chủ cơ sở dữ liệu (Supabase Metrics API, máy chủ đo mỗi 5 phút).
+const SCF_HEALTH_LEVEL_TEXT={ok:'Ổn định',warn:'Căng — đang theo dõi',danger:'Sắp quá tải — nên Restart project',unknown:'Chưa đọc được số liệu'};
+const SCF_HEALTH_LIMITS_CLIENT={warn:85,danger:92};
+const SCF_HEALTH_LEVEL_COLOR={ok:'#16835d',warn:'#b26a00',danger:'#b42318',unknown:'#64748b'};
+function scfSupabaseRestartUrl(){const ref=String(typeof SUPA_URL==='string'?SUPA_URL:'').replace(/^https?:\/\//,'').split('.')[0];return 'https://supabase.com/dashboard/project/'+(ref||'_')+'/settings/general';}
+function scfHealthGb(bytes){const n=Number(bytes);return Number.isFinite(n)?(n/1073741824).toFixed(2).replace('.',',')+' GB':'—';}
+// Gộp số đo 5 phút thành từng giờ (lấy mức cao nhất trong giờ) cho biểu đồ 24 giờ.
+function scfHealthHourly(history){
+  const rank={unknown:0,ok:1,warn:2,danger:3},map=new Map();
+  for(const row of Array.isArray(history)?history:[]){
+    const t=Date.parse(row.at);if(!Number.isFinite(t))continue;
+    const hour=Math.floor(t/3600000)*3600000,cur=map.get(hour)||{at:hour,usedPct:null,swapUsed:null,level:'unknown',samples:0};
+    cur.samples++;
+    if(row.usedPct!==null&&row.usedPct!==undefined)cur.usedPct=Math.max(cur.usedPct??0,Number(row.usedPct));
+    if(row.swapUsed!==null&&row.swapUsed!==undefined)cur.swapUsed=Math.max(cur.swapUsed??0,Number(row.swapUsed));
+    if(rank[row.level]>rank[cur.level])cur.level=row.level;
+    map.set(hour,cur);
+  }
+  return [...map.values()].sort((a,b)=>a.at-b.at);
+}
+function scfHealthAlert(health){
+  const cur=health?.current;if(!cur)return null;
+  if(cur.level==='danger')return {level:'danger',text:'Máy chủ sắp quá tải RAM ('+cur.reasons.join('; ')+'). Nếu app chậm hoặc lỗi kết nối: Supabase → Settings → General → Restart project.'};
+  if(cur.level==='warn')return {level:'warn',text:'RAM máy chủ đang căng ('+cur.reasons.join('; ')+').'};
+  return null;
+}
 // V948: Báo cáo dung lượng & hạn mức Supabase — đủ chỉ tiêu gói, dự báo cuối kỳ, cảnh báo tăng đột biến.
 // Không tải toàn bộ dữ liệu app về máy nữa (trước V948 trang này tải ~26 MB mỗi lần mở): dung lượng từng nhóm do máy chủ đo.
 function SupabaseUsageReportTab(){
@@ -2151,6 +2177,31 @@ function SupabaseUsageReportTab(){
         h('div',{className:'scf-usage-col-fill',style:{height:Math.max(r.bytes?2:0,r.bytes/max*100)+'%'}}),
         h('span',null,new Date(r.at+7*3600000).getUTCHours())))));
   };
+  const health=usage?.health||null,healthCur=health?.current||null;
+  const healthCard=()=>{
+    const level=healthCur?.level||'unknown',c=SCF_HEALTH_LEVEL_COLOR[level];
+    return h('div',{key:'health',className:'card scf-usage-card scf-health-card'},
+      h('div',{className:'scf-usage-card-title'},'RAM máy chủ (cơ sở dữ liệu)',h('span',{className:'scf-usage-src'},'Đo trực tiếp')),
+      healthCur&&!healthCur.error?h(React.Fragment,null,
+        h('div',{className:'scf-usage-card-value',style:{color:c}},scfHealthGb(Number(healthCur.memTotal)-Number(healthCur.memAvailable)),h('small',null,' / '+scfHealthGb(healthCur.memTotal))),
+        bar(healthCur.usedPct===null?null:Math.min(100,healthCur.usedPct),null),
+        h('div',{className:'scf-usage-card-meta',style:{color:c,fontWeight:700}},(healthCur.usedPct===null?'—':String(healthCur.usedPct).replace('.',',')+'% đã dùng')+' · '+SCF_HEALTH_LEVEL_TEXT[level]),
+        h('div',{className:'scf-usage-card-meta'},'Tràn ổ đĩa (swap): '+scfHealthGb(healthCur.swapUsed)+' · Bộ nhớ cam kết: '+scfHealthGb(healthCur.committed)+(healthCur.cpuBusy!==null&&healthCur.cpuBusy!==undefined?' · CPU '+String(healthCur.cpuBusy).replace('.',',')+'%':'')))
+      :h('div',{className:'scf-usage-card-meta',style:{color:c,fontWeight:700,marginTop:6}},SCF_HEALTH_LEVEL_TEXT.unknown+(healthCur?.error?': '+healthCur.error:'')),
+      level==='danger'&&h('a',{className:'bs scf-health-restart',href:scfSupabaseRestartUrl(),target:'_blank',rel:'noopener'},h('i',{className:'ti ti-external-link'}),' Mở trang Restart project'),
+      health&&!health.ready&&h('div',{className:'scf-usage-card-note'},'Chưa chạy SQL V1012 (supabase/migrations/20261212_server_health.sql) nên chưa có lịch sử 24 giờ và chưa tự báo Admin.'));
+  };
+  const healthChart=()=>{
+    const rows=scfHealthHourly(health?.history).slice(-24);if(!rows.length)return null;
+    return h('div',{className:'card scf-usage-chart'},
+      h('div',{className:'scf-usage-chart-title'},'RAM máy chủ 24 giờ gần nhất',h('span',null,' — cao nhất mỗi giờ; vạch đỏ: '+SCF_HEALTH_LIMITS_CLIENT.danger+'%')),
+      h('div',{className:'scf-usage-bars'},
+        h('div',{className:'scf-usage-budget',style:{bottom:SCF_HEALTH_LIMITS_CLIENT.danger+'%'}}),
+        rows.map(r=>h('div',{key:r.at,className:'scf-usage-col',title:new Date(r.at).toLocaleString('vi-VN')+': RAM '+(r.usedPct===null?'—':String(r.usedPct).replace('.',',')+'%')+' · swap '+scfHealthGb(r.swapUsed)+' · '+SCF_HEALTH_LEVEL_TEXT[r.level]},
+          h('div',{className:'scf-usage-col-fill scf-health-'+r.level,style:{height:Math.max(r.usedPct?2:0,Math.min(100,r.usedPct||0))+'%'}}),
+          h('span',null,new Date(r.at+7*3600000).getUTCHours())))));
+  };
+  const healthAlert=scfHealthAlert(health);
   const actions=usage?.meter?.actions||[];
   const totalOut=actions.reduce((s,a)=>s+(Number(a.bytesOut)||0),0);
   return h('div',{className:'scf-usage-page'},
@@ -2166,13 +2217,15 @@ function SupabaseUsageReportTab(){
         ' · Đã qua '+cycle.elapsedDays.toFixed(1).replace('.',',')+' / '+Math.round(cycle.days)+' ngày · Còn '+cycle.remainingDays.toFixed(1).replace('.',',')+' ngày',
         usage.serverNow&&h('span',{style:{color:'var(--tx2)'}},' · Đo lúc '+new Date(usage.serverNow).toLocaleString('vi-VN'))),
       h('div',{className:'scf-usage-alerts'},
+        healthAlert&&h('div',{key:'health',className:'scf-usage-alert '+healthAlert.level},h('i',{className:'ti ti-server-bolt'}),' ',healthAlert.text),
         result.alerts.length?result.alerts.map((a,i)=>h('div',{key:i,className:'scf-usage-alert '+a.level},h('i',{className:'ti '+(a.level==='danger'?'ti-alert-octagon':a.level==='warn'?'ti-alert-triangle':'ti-info-circle')}),' ',a.text))
           :h('div',{className:'scf-usage-alert ok'},h('i',{className:'ti ti-circle-check'}),' Mọi chỉ tiêu trong hạn mức, không có tăng đột biến.')),
-      h('div',{className:'scf-usage-cards'},result.metrics.filter(m=>m.main).map(mainCard)),
+      h('div',{className:'scf-usage-cards'},healthCard(),result.metrics.filter(m=>m.main).map(mainCard)),
       h('div',{className:'scf-usage-charts'},
         dailyChart('bytes',SCF_GB,'GB','Egress theo ngày trong kỳ',result.metrics.find(m=>m.key==='egress')?.dailyBudget),
         dailyChart('requests',1,'count','Lượt gọi máy chủ theo ngày',result.metrics.find(m=>m.key==='edgeInvocations')?.dailyBudget),
-        hourlyChart()),
+        hourlyChart(),
+        healthChart()),
       h('div',{className:'card'},
         h('div',{className:'scf-usage-section-title'},'Tất cả chỉ tiêu gói '+(settings.plan||'Pro')),
         h('div',{className:'tw'},h('table',null,
