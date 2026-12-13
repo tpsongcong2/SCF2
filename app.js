@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1021';
+const SCF_BUILD_VERSION='V1022';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -66,6 +66,8 @@ SCF_PAGE_DATA['trip-settings']=['shifts'];
 // V977: Xem giao diện lái xe dùng dữ liệu thật của chuyến.
 SCF_PAGE_DATA['driver-preview']=['trips','orders','shifts','prod_shifts','prod_shift_rules','customers','products','prodcats'];
 SCF_PAGE_DATA.split=[...new Set(['delivery','prodsummary','invoicereport','marketsales'].flatMap(key=>SCF_PAGE_DATA[key]||[]))];
+// V1022: trang không đặt được vào ô chia màn hình (trang khung / điện thoại / tải toàn bộ dữ liệu).
+const SCF_SPLIT_EXCLUDED_PAGES=new Set(['split','welcome','mobile-home','deliverymobile','backup','driver-preview']);
 function scfPageDataKeys(page,allKeys){
   const keys=['company','ui_settings','notifications'];
   // V948: Báo cáo dung lượng không tải toàn bộ dữ liệu nữa (máy chủ tự đo dung lượng từng nhóm).
@@ -1406,6 +1408,9 @@ canAccess(cu.role,'cashflowreport',cu.permissions)&&page==='cashflowreport'&&h(F
           h('p',null,pageError||'Đang tải dữ liệu '+(PTITLES[page]||'màn hình')+'…'),
           pageError&&h('button',{className:'bp',onClick:()=>{if(scfMissingPageComponents(page).length&&!SCF_LAZY_PAGE_SCRIPTS[page])location.reload();else setPageAttempt(v=>v+1);}},'Thử tải lại')
         ):page==='split'?h(ScfSplitView,{key:'split-'+cu.id,currentUser:cu,orders,onExit:exitSplitView,onPanesChange:setSplitPanes,
+          // V1022: mỗi ô chọn được mọi trang tài khoản mở được trên máy tính; trang ngoài 4 trang chính tự tải dữ liệu khi đặt vào ô.
+          pageOptions:Object.keys(PTITLES).filter(p=>!SCF_SPLIT_EXCLUDED_PAGES.has(p)&&scfCanOpenUserPage(cu,p,{mobile:false,faceMask:false})).map(p=>({id:p,label:String(PTITLES[p]||p),icon:PICONS[p]})).sort((a,b)=>a.label.localeCompare(b.label,'vi')),
+          ensurePage:panePage=>Promise.all([...scfPageDataKeys(panePage,Object.keys(resources)).map(key=>dataLoaderRef.current.load(key)),scfEnsurePageTools(panePage)]),
           renderPage:(panePage,paneId)=>h('div',{key:panePage+'-'+paneId,className:'scf-split-page'},renderScfPageBody(panePage)),
           paneClassName:panePage=>{const level=getLvl(cu.role,panePage,cu.permLevels);return (level==='r'?' scf-readonly':'')+(level!=='rwd'?' scf-no-delete':'');},
           onPaneClickCapture:(event,panePage)=>guardPermissionAction(event,cu.role,panePage,cu.permLevels)})
