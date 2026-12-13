@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1020';
+const SCF_BUILD_VERSION='V1021';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -1034,19 +1034,32 @@ function App(){
     // Như vậy các đợt không bị gộp thành một lần ghi toàn bộ danh sách lớn.
     if(!navigator.onLine||warehouseMergeBusy.current||window.scfOrderAutomationPending?.())return;
     const usableTrip=t=>!t?.driverDispatchedAt&&!['active','completion_pending','completed','cancelled'].includes(String(t?.status||''));
-    const linkedTripIds=new Set((orders||[]).filter(o=>!['cancelled','done','failed'].includes(String(o?.status||''))).map(o=>String(o?.tripId||'')).filter(Boolean));
+    // V1021: chuyến/đơn cũ tải từ kho lưu chỉ để xem — tự động xếp đơn, tính lại khối lượng không được đụng vào (không sửa lịch sử).
+    const archived=(key,list)=>typeof window.scfArchiveIsArchived==='function'?new Set((list||[]).filter(item=>window.scfArchiveIsArchived(key,item?.id)).map(item=>String(item.id))):new Set();
+    const oldTripIds=archived('scf_trips',trips),oldOrderIds=archived('scf_orders',orders);
+    const allTrips0=trips||[],allOrders0=orders||[];
+    const hotTrips=oldTripIds.size?allTrips0.filter(t=>!oldTripIds.has(String(t?.id||''))):allTrips0;
+    const hotOrders=oldOrderIds.size?allOrders0.filter(o=>!oldOrderIds.has(String(o?.id||''))):allOrders0;
+    const withOld=(all,next,oldIds)=>{
+      if(!oldIds.size)return next;
+      const byId=new Map(next.map(item=>[String(item?.id||''),item])),used=new Set(),out=[];
+      for(const item of all){const id=String(item?.id||'');if(oldIds.has(id)){out.push(item);continue;}if(byId.has(id)&&!used.has(id)){out.push(byId.get(id));used.add(id);}}
+      for(const item of next){const id=String(item?.id||'');if(!used.has(id))out.push(item);}
+      return out;
+    };
+    const linkedTripIds=new Set((allOrders0||[]).filter(o=>!['cancelled','done','failed'].includes(String(o?.status||''))).map(o=>String(o?.tripId||'')).filter(Boolean));
     // Chuyến được lập trước theo lịch phải được giữ lại dù chưa có đơn.
-    const keptTrips=(trips||[]).filter(t=>!(t?.autoCreated&&!t?.autoPlanned&&usableTrip(t)&&!(t.orderIds||[]).length&&!linkedTripIds.has(String(t.id||''))));
+    const keptTrips=(hotTrips||[]).filter(t=>!(t?.autoCreated&&!t?.autoPlanned&&usableTrip(t)&&!(t.orderIds||[]).length&&!linkedTripIds.has(String(t.id||''))));
     const advance=scfCreateAdvanceTripWindow(keptTrips,shifts||[],fmtDate(),3,automationUser.name||'Hệ thống');
-    const planned=scfPlanAutomaticOrders(orders,advance.trips,prodShifts,customers,automationUser.name,25,{pendingOnly:true});
+    const planned=scfPlanAutomaticOrders(hotOrders,advance.trips,prodShifts,customers,automationUser.name,25,{pendingOnly:true});
     const workingTrips=planned.trips,nextOrders=planned.orders;
-    let tripsChanged=keptTrips.length!==(trips||[]).length||advance.changed||planned.tripsChanged;
+    let tripsChanged=keptTrips.length!==(hotTrips||[]).length||advance.changed||planned.tripsChanged;
     // Repair only fields accepted by the automatic endpoint, so applying its
     // merged response reaches a stable state instead of queuing another save.
     const reconciled=scfReconcileTripOrderLinks(workingTrips,nextOrders,products||[],{automaticWrite:true});
     if(reconciled.changed)tripsChanged=true;
-    if(tripsChanged)setAutoTrips(reconciled.trips);
-    if(planned.changed)setOrders(nextOrders,workingTrips);
+    if(tripsChanged)setAutoTrips(withOld(allTrips0,reconciled.trips,oldTripIds));
+    if(planned.changed)setOrders(withOld(allOrders0,nextOrders,oldOrderIds),workingTrips);
   },[loading,pageReady,autoSyncReady,page,isFaceMask,session,employees,orders,trips,shifts,prodShifts,customers,products,automaticPlanRevision]);
 
   const mergeWarehouseTrip=async(tripId,mode='manual',expectedIds=[],options={})=>{

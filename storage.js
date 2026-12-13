@@ -234,6 +234,25 @@ function queueRemoteWrite(key,value,options={}){
   setSyncState(options.syncing?'syncing':(navigator.onLine?'error':'offline'),options.detail||(options.syncing?'Đang gộp thay đổi để đồng bộ':'Thay đổi đang chờ đồng bộ'));
   return updatedAt;
 }
+// V1021: xung đột chỉ gồm chuyến/đơn cũ (quá 7 ngày, không có trong bản gốc của hàng chờ) = bản app tự tính lại
+// trên dữ liệu kho lưu (bản V1017–V1020), người dùng không sửa. Giữ bản máy chủ: bỏ các mã đó khỏi hàng chờ rồi gửi lại.
+function scfHealArchiveConflict(key,token,error){
+  if(!SCF_ARCHIVE_KEYS[key])return false;
+  const ids=[...new Set((Array.isArray(error?.conflictIds)?error.conflictIds:[]).map(String).filter(Boolean))];if(!ids.length)return false;
+  const queue=readSyncQueue(),item=queue[key];if(!item||item.updatedAt!==token||!Array.isArray(item.value))return false;
+  const base=Object.prototype.hasOwnProperty.call(item,'baseValue')?item.baseValue:scfRemoteSnapshots.get(key);
+  const baseIds=new Set((Array.isArray(base)?base:[]).map(x=>String(x?.id||'')));
+  const d=new Date();d.setDate(d.getDate()-7);
+  const cut=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const byId=new Map(item.value.map(x=>[String(x?.id||''),x]));
+  const old=ids.every(id=>{const x=byId.get(id),day=scfArchiveIso(x?.deliveryDate);return !!x&&!baseIds.has(id)&&!!day&&day<cut;});
+  if(!old)return false;
+  const drop=new Set(ids);
+  queue[key]={...item,value:item.value.filter(x=>!drop.has(String(x?.id||''))),...(Array.isArray(item.patches)?{patches:item.patches.filter(p=>!drop.has(String(p?.id||'')))}:{}),attempts:0};
+  writeSyncQueue(queue);
+  console.warn('V1021: giữ bản máy chủ cho',ids.length,'mục cũ ('+key+'):',ids.join(', '));
+  return true;
+}
 function removeQueuedWrite(key,updatedAt=''){
   const queue=readSyncQueue();
   if(updatedAt&&queue[key]?.updatedAt!==updatedAt)return false;
@@ -828,6 +847,9 @@ async function performDbSet(key,val,queuedAt='',mode=''){
       if(['SCF_DATABASE_BUSY','SCF_DATABASE_TIMEOUT','SCF_EDGE_RESOURCE_LIMIT'].includes(e?.code)){
         setSyncState('syncing','Máy chủ đang bận. Thay đổi vẫn được giữ để tự đồng bộ lại.');scheduleSyncRetry();return false;
       }
+      if(e?.code==='SCF_WRITE_CONFLICT'&&scfHealArchiveConflict(key,queuedAt,e)){
+        scfRetryAttempt=0;setSyncState('syncing','Giữ bản máy chủ cho chuyến/đơn cũ, đang gửi lại');scheduleSyncRetry();return false;
+      }
       if(e?.code==='SCF_WRITE_CONFLICT'){
         // Xung đột do máy khác vừa lưu được giữ lại trong hàng đợi. Với các
         // đơn khác nhau, Edge Function sẽ ghép theo mã đơn ở lần thử lại;
@@ -980,6 +1002,9 @@ async function runPendingWrites(){
       if(e?.code==='SCF_FUEL_WRITE_CONFLICT'){reportSyncError(key,e,item?.value);return false;}
       if(['SCF_DATABASE_BUSY','SCF_DATABASE_TIMEOUT'].includes(e?.code)){
         setSyncState('syncing','Máy chủ đang bận. Thay đổi vẫn được giữ để tự đồng bộ lại.');scheduleSyncRetry();return false;
+      }
+      if(e?.code==='SCF_WRITE_CONFLICT'&&scfHealArchiveConflict(key,item?.updatedAt,e)){
+        scfRetryAttempt=0;setSyncState('syncing','Giữ bản máy chủ cho chuyến/đơn cũ, đang gửi lại');scheduleSyncRetry();return false;
       }
       if(e?.code==='SCF_WRITE_CONFLICT'){
         setSyncState('syncing','Đang ghép thay đổi với máy khác rồi thử lại');

@@ -1,4 +1,4 @@
-const CACHE = 'scf-v1020';
+const CACHE = 'scf-v1021';
 const ASSETS = [
   './',
   './index.html',
@@ -9,7 +9,7 @@ const ASSETS = [
   './vendor/react-dom.production.min.js?v=358',
   './styles.css?v=1014',
   './runtime.js?v=910',
-  './storage.js?v=1017',
+  './storage.js?v=1021',
   './android-print.js?v=1008',
   './print-agent.js?v=969',
   './print-lan.js?v=860',
@@ -75,7 +75,7 @@ const ASSETS = [
   './permissions.js?v=984',
   './split-view.js?v=904',
   './permission-settings.js?v=1013',
-  './app.js?v=1020',
+  './app.js?v=1021',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
