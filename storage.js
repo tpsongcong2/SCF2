@@ -885,6 +885,12 @@ window.scfSendCollectionsNow=function(keys){
 function dbSetWithMode(key,val,mode='',options={}){
   // V996: chế độ xem ngoại tuyến không ghi gì (không xếp hàng đợi đồng bộ).
   if(window.__SCF_OFFLINE_MODE){window.showToast?.('Đang mất mạng — chỉ xem, chưa lưu được thay đổi.','warn');return Promise.resolve(false);}
+  // V1015: đơn/chuyến cũ tải từ kho lưu chỉ để xem — không gửi lại lên khối hằng ngày; đơn cũ bị sửa/xóa thì đưa về trước rồi mới lưu.
+  if(SCF_ARCHIVE_KEYS[key]&&scfArchiveItems[key].size&&Array.isArray(val)){
+    const split=scfArchiveSplit(key,val,options.patches,mode);
+    if(split.restore.length)return scfArchiveRestoreThen(key,split.restore,()=>dbSetWithMode(key,val,mode,options));
+    val=split.value;options={...options,patches:split.patches};
+  }
   scfLocalWrites.set(key,{value:val});
   if(allowPersistentLocalCache(key))try{localStorage.setItem(localCacheKey(key),JSON.stringify(val));}catch(e){console.warn('localStorage save:',e.message);}
   const queuedAt=queueRemoteWrite(key,val,{syncing:true,detail:'Đang chuẩn bị đồng bộ',mode,patches:options.patches});
@@ -1106,6 +1112,149 @@ window.addEventListener('pagehide',persistSyncQueueNow);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)persistSyncQueueNow();});
 setSyncState(navigator.onLine?'idle':'offline');
 if(navigator.onLine&&Object.keys(readSyncQueue()).length)setTimeout(()=>flushPendingWrites(),1500);
+
+// ─── V1015: kho lưu đơn & chuyến cũ (bước 3 tách dữ liệu) ───────────────────────────────
+// Khối hằng ngày (scf_orders / scf_trips) chỉ giữ ~7 ngày gần nhất khi công tắc BẬT (bước 4). Đơn cũ hơn nằm trong
+// kho lưu theo ngày trên máy chủ. App chỉ tải phần kho lưu khi màn hình cần xem ngày/tháng cũ, ghép vào danh sách
+// để mọi màn hình dùng như trước. Khi lưu: bản kho lưu không đổi → bỏ ra (không gửi lại); đơn cũ bị sửa/xóa → gọi
+// máy chủ đưa đơn đó về khối hằng ngày trước, rồi lưu bằng đường bình thường (đủ kiểm tra quyền, nhật ký, thông báo).
+// Công tắc TẮT → máy chủ báo enabled:false, app không tải gì.
+const SCF_ARCHIVE_KEYS={scf_orders:'orders',scf_trips:'trips'};
+const scfArchiveItems={scf_orders:new Map(),scf_trips:new Map()};
+const scfArchiveMonths=new Map();      // 'YYYY-MM' → chữ ký các ngày đã tải
+const scfArchiveMonthTasks=new Map();
+let scfArchiveInfo=null,scfArchiveInfoAt=0,scfArchiveInfoTask=null;
+const scfArchiveRestoreChains={};
+const SCF_ARCHIVE_INFO_TTL_MS=10*60000;
+function scfArchiveNormalize(key,items){const list=Array.isArray(items)?items.filter(item=>item&&String(item.id||'').trim()):[];return key==='scf_orders'&&typeof normalizeOrdersForStorage==='function'?normalizeOrdersForStorage(list):list;}
+function scfArchiveSame(a,b){return a===b||JSON.stringify(a)===JSON.stringify(b);}
+function scfArchiveIso(value){
+  const s=String(value||'').trim();
+  if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);
+  const m=s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);return m?m[3]+'-'+m[2]+'-'+m[1]:'';
+}
+function scfArchiveMonthsBetween(from,to){
+  const a=scfArchiveIso(from),b=scfArchiveIso(to||from);if(!a||!b)return [];
+  const [lo,hi]=a<=b?[a,b]:[b,a],out=[];let y=Number(lo.slice(0,4)),m=Number(lo.slice(5,7));
+  const endY=Number(hi.slice(0,4)),endM=Number(hi.slice(5,7));
+  while((y<endY||(y===endY&&m<=endM))&&out.length<13){out.push(y+'-'+String(m).padStart(2,'0'));m++;if(m>12){m=1;y++;}}
+  return out;
+}
+// Ghép bản kho lưu vào danh sách vừa tải từ máy chủ. Máy chủ đã có mã đó ở khối hằng ngày (bản khác) → bản máy chủ thắng.
+function scfArchiveMergeServer(key,arr){
+  const reg=scfArchiveItems[key];if(!reg||!reg.size||!Array.isArray(arr))return arr;
+  const present=new Set();
+  for(const item of arr){const id=String(item?.id||'');if(!reg.has(id))continue;present.add(id);if(!scfArchiveSame(item,reg.get(id)))reg.delete(id);}
+  const extra=[];for(const [id,item] of reg)if(!present.has(id))extra.push(item);
+  return extra.length?arr.concat(extra):arr;
+}
+window.scfArchiveMergeServer=scfArchiveMergeServer;
+window.scfArchiveHasItems=key=>!!scfArchiveItems[key]?.size;
+window.scfArchiveIsArchived=(key,id)=>!!scfArchiveItems[key]?.has(String(id||''));
+async function scfArchiveLoadInfo(force=false){
+  if(!force&&scfArchiveInfo&&Date.now()-scfArchiveInfoAt<SCF_ARCHIVE_INFO_TTL_MS)return scfArchiveInfo;
+  if(scfArchiveInfoTask)return scfArchiveInfoTask;
+  scfArchiveInfoTask=(async()=>{
+    try{
+      if(typeof invokeScfAuth!=='function'||!serverAuthEnabled()||window.__SCF_OFFLINE_MODE)return null;
+      const {data,error}=await invokeScfAuth({body:{action:'order_archive',operation:'days',kind:'both'}},15000);
+      // Máy chủ cũ / chưa chạy SQL / lỗi: coi như TẮT trong 10 phút, không hỏi lại liên tục.
+      if(error||!data?.ok||data.ready===false){scfArchiveInfo={enabled:false,days:{orders:[],trips:[]}};scfArchiveInfoAt=Date.now();return scfArchiveInfo;}
+      scfArchiveInfo={enabled:data.enabled===true,days:{orders:data.days?.orders||[],trips:data.days?.trips||[]}};scfArchiveInfoAt=Date.now();
+      return scfArchiveInfo;
+    }catch{return scfArchiveInfo;}finally{scfArchiveInfoTask=null;}
+  })();
+  return scfArchiveInfoTask;
+}
+function scfArchiveMonthSignature(info,month){
+  return ['orders','trips'].map(kind=>(info?.days?.[kind]||[]).filter(d=>String(d.day||'').startsWith(month)).map(d=>d.day+':'+d.count).join(',')).join('|');
+}
+async function scfArchiveLoadMonth(month,signature){
+  const [y,m]=month.split('-').map(Number),last=new Date(y,m,0).getDate();
+  const {data,error}=await invokeScfAuth({body:{action:'order_archive',operation:'read',kind:'both',from:month+'-01',to:month+'-'+String(last).padStart(2,'0')}},60000);
+  if(error||!data?.ok)throw Error(data?.error||error?.message||'Chưa tải được đơn cũ.');
+  let changed=false;
+  for(const [key,kind] of Object.entries(SCF_ARCHIVE_KEYS)){
+    const reg=scfArchiveItems[key];
+    // Bỏ bản cũ của tháng này (đơn có thể đã được đưa về) rồi nạp lại.
+    for(const [id,item] of reg)if(scfArchiveIso(item?.deliveryDate).startsWith(month)){reg.delete(id);changed=true;}
+    for(const item of scfArchiveNormalize(key,data[kind]))if(!scfArchiveRestoreChains[key]?.ids?.has(String(item.id))){reg.set(String(item.id),item);changed=true;}
+  }
+  scfArchiveMonths.set(month,signature);
+  return changed;
+}
+// Màn hình gọi khi cần xem đơn/chuyến từ ngày from đến ngày to (ISO hoặc DD/MM/YYYY). Trả về true nếu vừa nạp thêm.
+// Kho lưu không bao giờ giữ 3 ngày gần nhất (máy chủ chặn giữ < 3 ngày): xem từ hôm kia trở về sau thì không cần hỏi máy chủ.
+function scfArchiveRecentCut(now=new Date()){
+  const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-2);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+window.scfArchiveEnsureRange=async function(from,to){
+  const a=scfArchiveIso(from),b=scfArchiveIso(to||from);
+  if(a&&b&&(a<=b?a:b)>=scfArchiveRecentCut())return false;
+  const months=scfArchiveMonthsBetween(from,to);if(!months.length)return false;
+  const info=await scfArchiveLoadInfo();if(!info?.enabled)return false;
+  let changed=false;
+  for(const month of months){
+    const signature=scfArchiveMonthSignature(info,month);
+    if(!signature.replace(/\|/g,'')){if(scfArchiveMonths.has(month))scfArchiveMonths.delete(month);continue;}
+    if(scfArchiveMonths.get(month)===signature)continue;
+    if(!scfArchiveMonthTasks.has(month))scfArchiveMonthTasks.set(month,scfArchiveLoadMonth(month,signature).finally(()=>scfArchiveMonthTasks.delete(month)));
+    try{if(await scfArchiveMonthTasks.get(month))changed=true;}
+    catch(e){window.showToast?.(e.message||'Chưa tải được đơn cũ tháng '+month.slice(5)+'/'+month.slice(0,4)+'.','warn');}
+  }
+  if(changed)window.dispatchEvent(new CustomEvent('scf-archive-loaded'));
+  return changed;
+};
+// Hook cho màn hình: tự tải kho lưu theo khoảng ngày đang xem.
+function useScfArchiveRange(from,to){
+  const key=String(from||'')+'|'+String(to||'');
+  React.useEffect(()=>{if(from)window.scfArchiveEnsureRange(from,to||from);},[key]);
+}
+window.useScfArchiveRange=useScfArchiveRange;
+// Tách danh sách sắp lưu: bỏ bản kho lưu không đổi; đơn cũ bị sửa (hoặc vài đơn cũ bị xóa) → cần đưa về trước.
+function scfArchiveSplit(key,val,patches,mode){
+  const reg=scfArchiveItems[key];if(!reg?.size||!Array.isArray(val))return {value:val,patches,restore:[]};
+  const keep=[],restore=[],seen=new Set();
+  for(const item of val){
+    const id=String(item?.id||'');if(!reg.has(id)){keep.push(item);continue;}
+    seen.add(id);if(scfArchiveSame(item,reg.get(id)))continue;
+    if(mode==='auto-trips')continue;   // lượt tạo chuyến tự động không được đụng chuyến cũ
+    restore.push(id);keep.push(item);
+  }
+  // Chỉ coi là "xóa" khi danh sách vẫn còn các đơn cũ khác (người dùng xóa vài đơn), không phải danh sách mới tải từ máy chủ.
+  if(mode!=='auto-trips'&&seen.size){const missing=[...reg.keys()].filter(id=>!seen.has(id));if(missing.length&&missing.length<=10)restore.push(...missing);}
+  const restoring=new Set(restore);
+  return {value:keep,patches:Array.isArray(patches)?patches.filter(p=>!reg.has(String(p?.id||''))||restoring.has(String(p.id))):patches,restore};
+}
+async function scfArchiveRestore(key,ids){
+  const {data,error}=await invokeScfAuth({body:{action:'order_archive',operation:'unarchive',kind:SCF_ARCHIVE_KEYS[key],ids}},30000);
+  if(error||!data?.ok)throw Error(data?.error||error?.message||'Chưa đưa được đơn cũ về để lưu.');
+  const reg=scfArchiveItems[key];ids.forEach(id=>reg.delete(String(id)));
+  const items=scfArchiveNormalize(key,data.items),got=new Set(items.map(item=>String(item.id)));
+  const snap=scfRemoteSnapshots.get(key);
+  if(Array.isArray(snap))scfRemoteSnapshots.set(key,snap.filter(item=>!got.has(String(item?.id||''))).concat(syncSnapshot(items)));
+  if(data.updatedAt)scfRemoteVersions.set(key,String(data.updatedAt));
+  return items;
+}
+function scfArchiveRestoreThen(key,ids,next){
+  const chain=scfArchiveRestoreChains[key]||(scfArchiveRestoreChains[key]={promise:Promise.resolve(),ids:new Set()});
+  ids.forEach(id=>chain.ids.add(String(id)));
+  setSyncState('syncing','Đang mở lại đơn cũ để lưu');
+  chain.promise=chain.promise.catch(()=>{}).then(async()=>{
+    const todo=ids.map(String).filter(id=>scfArchiveItems[key].has(id));
+    for(let attempt=1;todo.length;attempt++){
+      try{await scfArchiveRestore(key,todo);break;}
+      catch(e){
+        if(attempt>=3){window.showToast?.('Chưa lưu được thay đổi đơn cũ: '+(e.message||'lỗi kết nối')+'. Hãy thử lại.','error',10000);setSyncState('error','Chưa mở lại được đơn cũ');throw e;}
+        await new Promise(done=>setTimeout(done,2000*attempt));
+      }
+    }
+    ids.forEach(id=>chain.ids.delete(String(id)));
+    return next();
+  });
+  return chain.promise.catch(()=>false);
+}
 function mkSet(key,setter){return valOrFn=>{
   const access=window.__SCF_ACCESS_CONTEXT;
   if(access?.readOnly&&!(key==='scf_orders'&&access.reportInvoiceUpload)){

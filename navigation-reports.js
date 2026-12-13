@@ -2445,6 +2445,8 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
   const [selectedDate,setSelectedDate]=useState(today);
   const [selectedMonth,setSelectedMonth]=useState(today.slice(0,7));
   // V904: ô Báo cáo công nợ – còn nợ tính đến hết ngày giao đang liên kết.
+  // V1015: công nợ ngày/khoảng/tháng cũ → tự tải đơn & chuyến từ kho lưu.
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(dateMode==='day'?selectedDate:dateMode==='month'?selectedMonth+'-01':fromDate,dateMode==='day'?selectedDate:dateMode==='month'?selectedMonth+'-28':toDate);
   if(typeof useScfSplitDate==='function')useScfSplitDate('debt',dateMode==='day'?selectedDate:dateMode==='range'?toDate:'',iso=>{if(dateMode==='day'){setSelectedDate(iso);return;}setDateMode('range');setToDate(iso);if(!fromDate||fromDate>iso)setFromDate(iso.slice(0,7)+'-01');});
   const [invoiceImageFilter,setInvoiceImageFilter]=useState('all');
   const [customerId,setCustomerId]=useState(()=>defaultCustomerId||'__WELSTORY__');
@@ -2874,6 +2876,8 @@ function InvoiceUploadReportTab({orders,setOrders,currentUser,customers,products
   const [dateMode,setDateMode]=useState('range');
   const [month,setMonth]=useState(today.slice(0,7));
   // V904: ô Báo cáo hóa đơn – lọc một ngày giao theo liên kết.
+  // V1015: khoảng ngày cũ → tự tải đơn & chuyến từ kho lưu.
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(fromDate,toDate);
   if(typeof useScfSplitDate==='function')useScfSplitDate('invoice',fromDate&&fromDate===toDate?fromDate:'',iso=>{setDateMode('day');setFromDate(iso);setToDate(iso);});
   const productLabel=line=>line?.productName||(products||[]).find(p=>String(p.id)===String(line?.productId))?.name||'Sản phẩm';
   const areaFor=order=>{
@@ -3091,6 +3095,9 @@ function InvoiceUploadReportTab({orders,setOrders,currentUser,customers,products
 function SalesReportTab({orders,customers,products,shifts,quotes}) {
   const _td2=fmtDate();const _ti2=_td2.split('/').reverse().join('-');const _mr2=reportMonthDateRange(_ti2.slice(0,7));const [df,sdf]=useState(_mr2.from); const [dt,sdt]=useState(_mr2.to);
   const [period,setPeriod]=useState('month'); const [monthVal,setMonthVal]=useState(_ti2.slice(0,7)); const [weekVal,setWeekVal]=useState('');
+  // V1015: tháng/tuần cũ → tự tải đơn từ kho lưu.
+  const salesWeek=period==='week'&&weekVal&&typeof isoWeekDateKeyRange==='function'?isoWeekDateKeyRange(weekVal):null,salesIso=k=>String(k||'').replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3');
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(salesWeek?salesIso(salesWeek[0]):monthVal?monthVal+'-01':'',salesWeek?salesIso(salesWeek[1]):monthVal?monthVal+'-28':'');
   const [cust,sCust]=useState(''); const [pt,sPt]=useState(''); const [prod,sProd]=useState(''); const [status,ss]=useState('all'); const [area,sa]=useState('all'); const [shift,ssh]=useState('all'); const [quoteStatus,setQuoteStatus]=useState('all');
   const parseDate=s=>{if(!s)return null;const v=String(s).trim();if(/^\d{4}-\d{2}-\d{2}$/.test(v)){const[y,m,d]=v.split('-');return new Date(Number(y),Number(m)-1,Number(d));}const[d,m,y]=v.split('/');return new Date(Number(y),Number(m)-1,Number(d));};
   const isoOf=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');

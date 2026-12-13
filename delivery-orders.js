@@ -1926,6 +1926,9 @@ function scfUpdateMissingOrderFollowup(customers,row,day,field,value,user){
 function DeliveryMissingOrdersModal({orders,customers,setCustomers,currentUser,trips,initialDate,initialGroup,onClose}){
   const[day,setDay]=useState(initialDate||toIsoDate(fmtDate())),[group,setGroup]=useState(initialGroup||'samsung');
   const[missingOnly,setMissingOnly]=useState(true);
+  // V1015: báo cáo thiếu đơn cần lịch sử đặt hàng ~5 tuần trước ngày đang xem → tự tải từ kho lưu.
+  const historyFrom=(()=>{const d=new Date(String(day||'')+'T12:00:00');if(Number.isNaN(d.getTime()))return '';d.setDate(d.getDate()-35);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})();
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(historyFrom,day);
   const report=deliveryMissingOrderReport({orders,customers,trips,date:day,group});
   const visibleRows=missingOnly?report.rows:report.allRows;
   const canUpdate=typeof setCustomers==='function'&&!!currentUser&&canWrite(currentUser.role,'delivery',currentUser.permLevels)&&!window.__SCF_ACCESS_CONTEXT?.readOnly;
@@ -3378,6 +3381,9 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
   // V904: ô Đơn hàng trong chia màn hình – liên kết ngày giao với các ô khác.
   if(typeof useScfSplitDate==='function')useScfSplitDate('delivery',dateFilterMode==='day'?fDate:'',iso=>{setDateFilterMode('day');sfDate(iso);});
   const[fWeek,sfWeek]=useState(currentISOWeekInput());const[fMonth,sfMonth]=useState(_ti0.slice(0,7));
+  // V1015: xem ngày/tuần/tháng cũ → tự tải đơn & chuyến từ kho lưu.
+  const archiveRange=deliveryPrintInitialDates(dateFilterMode,fDate,fDateTo,fWeek,fMonth)||{};
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(archiveRange.initialDate,archiveRange.initialDateTo);
   const[fPoint,sfPoint]=useState([]);const[fCustomer,sfCustomer]=useState([]);const[fProduct,sfProduct]=useState([]);const[fTime,sfTime]=useState('');const[fArea,sfArea]=useState('');
   const[fTripGroup,sfTripGroup]=useState(()=>deliveryDefaultTripGroup(currentUser));
   const[fNote,sfNote]=useState('');const[fTripId,sfTripId]=useState('');

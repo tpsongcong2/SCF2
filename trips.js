@@ -2149,7 +2149,9 @@ function TripsTab({trips:storedTrips,setTrips,orders,setOrders,employees,shifts,
   const[inlineInvoiceSize,setInlineInvoiceSize]=useLS('scf_inline_invoice_size_'+String(currentUser?.id||''),'medium');
   const[driverInvoiceColumnPreference,setDriverInvoiceColumnPreference]=useLS('scf_trip_driver_invoice_column_v875_'+String(currentUser?.id||''),true);
   const invoiceSize=['small','medium','large'].includes(inlineInvoiceSize)?inlineInvoiceSize:'medium';
-  const _td1=fmtDate();const _ti1=_td1.split('/').reverse().join('-');const[fPeriod,sfPeriod]=useState('day');const[fDate,sfDate]=useState(()=>scfTripDefaultDate(currentUser,_ti1));const[fMonth,sfMonth]=useState(_ti1.slice(0,7));const[fTrip,sfTrip]=useState('');const[fTripGroup,sfTripGroup]=useState('');const[fShift,sfShift]=useState('');const[fDriver,sfDriver]=useState('');const[fOrderState,sfOrderState]=useState('with');
+  const _td1=fmtDate();const _ti1=_td1.split('/').reverse().join('-');const[fPeriod,sfPeriod]=useState('day');const[fDate,sfDate]=useState(()=>scfTripDefaultDate(currentUser,_ti1));const[fMonth,sfMonth]=useState(_ti1.slice(0,7));
+  // V1015: xem ngày/tháng cũ → tự tải chuyến & đơn từ kho lưu.
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(fPeriod==='month'?(fMonth?fMonth+'-01':''):fDate,fPeriod==='month'?(fMonth?fMonth+'-28':''):fDate);const[fTrip,sfTrip]=useState('');const[fTripGroup,sfTripGroup]=useState('');const[fShift,sfShift]=useState('');const[fDriver,sfDriver]=useState('');const[fOrderState,sfOrderState]=useState('with');
   const[fCustomer,sfCustomer]=useState('');const[fPoint,sfPoint]=useState('');
   const isDriver=currentUser?.role==='driver'||employeeHasDepartment(currentUser,'Lái xe');
   const [driverPhone,setDriverPhone]=useState(()=>!!window.matchMedia?.('(max-width:768px)')?.matches);

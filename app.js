@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1014';
+const SCF_BUILD_VERSION='V1016';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -272,7 +272,7 @@ function scfLoadOptionalScript(name,url,failMessage='Chưa tải được công 
 // Sửa một tệp dưới đây thì tăng ?v= tại đây (không còn trong index.html; sw.js vẫn lưu sẵn để dùng khi mất mạng).
 // V921: đơn giải trình tải ngầm khi mở trang chấm công (trang hiện ngay, không chờ).
 const SCF_ATTENDANCE_REQUESTS_SCRIPT='./attendance-requests.js?v=925';
-const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=916'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=1014'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=927'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
+const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=916'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=1015'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=927'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
 const SCF_LAZY_PAGE_SCRIPTS={attendance_closing:['attendance-closing.js'],work_schedule:['work-schedule.js'],attendance_today:['attendance-today.js'],workrules:['work-rules.js'],driverprintlog:['driver-print-history.js'],attp_audit:['attp-audit.js','attp-documents.js'],attp_claims:['attp-audit.js','attp-documents.js'],attp_process:['attp-audit.js','attp-documents.js'],attp_standards:['attp-audit.js','attp-documents.js'],attp_daily:['attp-audit.js','attp-documents.js'],attp_legal:['attp-audit.js','attp-documents.js'],personnel:['personnel.js'],depts:['organization.js'],customers:['organization.js'],areas:['organization.js'],workcats:['organization.js'],tasks:['organization.js'],notifications:['notifications.js'],userguide:['user-guide.js'],nccs:['navigation-reports.js'],nccgoods:['navigation-reports.js'],purchaseorders:['navigation-reports.js'],purchasegoods:['navigation-reports.js'],fuelpurchases:['navigation-reports.js'],fuelreport:['navigation-reports.js'],purchasereport:['navigation-reports.js'],maintreport:['navigation-reports.js'],materialusage:['navigation-reports.js'],powderdebtreport:['navigation-reports.js'],orderdetail:['order-detail.js'],salesreport:['navigation-reports.js'],marketsales:['navigation-reports.js'],invoicereport:['navigation-reports.js'],prodreport:['production-closing.js'],prodbom:['production-recipes.js'],prodsummary:['production-closing.js'],syncreport:['navigation-reports.js'],dbusage:['navigation-reports.js'],split:['navigation-reports.js','production-closing.js']};
 async function scfLoadPageScripts(page){
   // Nạp tuần tự theo thứ tự cũ trong index.html (attp-audit trước attp-documents).
@@ -579,8 +579,15 @@ function App(){
   const[materialMonthOpenings,_smo]=useState([]);
   const[shifts,_ssh]=useState(D_SHIFTS);
   const[quotes,_sq]=useState([]);
-  const[allOrders,_so]=useState([]);
-  const[allTrips,_st]=useState([]);
+  const[allOrders,_soRaw]=useState([]);
+  const[allTrips,_stRaw]=useState([]);
+  // V1015: dữ liệu tải từ máy chủ → ghép thêm đơn/chuyến cũ đã tải từ kho lưu (nếu có). Sửa trong app dùng setter gốc.
+  const _so=React.useCallback(v=>_soRaw(prev=>{const next=typeof v==='function'?v(prev):v;return typeof scfArchiveMergeServer==='function'?scfArchiveMergeServer('scf_orders',next):next;}),[]);
+  const _st=React.useCallback(v=>_stRaw(prev=>{const next=typeof v==='function'?v(prev):v;return typeof scfArchiveMergeServer==='function'?scfArchiveMergeServer('scf_trips',next):next;}),[]);
+  useEffect(()=>{
+    const apply=()=>{_soRaw(prev=>scfArchiveMergeServer('scf_orders',prev));_stRaw(prev=>scfArchiveMergeServer('scf_trips',prev));};
+    window.addEventListener('scf-archive-loaded',apply);return()=>window.removeEventListener('scf-archive-loaded',apply);
+  },[]);
   const[prodOrders,_spo]=useState([]);
   const[prodActuals,_spa]=useState({});
   const[productionRecipes,_srecipes]=useState([]);
@@ -633,7 +640,7 @@ function App(){
   const setMaterialMonthOpenings=mkSet('scf_material_month_openings',_smo);
   const setShifts=mkSet('scf_shifts',_ssh);
   const setQuotes=mkSet('scf_quotes',_sq);
-  const saveAllOrders=mkSet('scf_orders',_so);
+  const saveAllOrders=mkSet('scf_orders',_soRaw);
   const setOrders=(value,planningTrips)=>saveAllOrders(previous=>{
     const visible=previous.filter(item=>scfOrderInViewPeriod(item,cu));
     const updated=typeof value==='function'?value(visible):value;
@@ -661,9 +668,9 @@ function App(){
     });
     return scfMergePeriodView(previous,planned,cu);
   });
-  const saveAllTrips=mkSet('scf_trips',_st);
+  const saveAllTrips=mkSet('scf_trips',_stRaw);
   const setTrips=value=>saveAllTrips(previous=>scfMergePeriodView(previous,typeof value==='function'?value(previous.filter(item=>scfOrderInViewPeriod(item,cu))):value,cu));
-  const setAutoTrips=valOrFn=>_st(prev=>{
+  const setAutoTrips=valOrFn=>_stRaw(prev=>{
     const pending=readSyncQueue().scf_trips;
     if(pending&&pending.mode!=='auto-trips')return prev;
     const next=typeof valOrFn==='function'?valOrFn(prev):valOrFn;

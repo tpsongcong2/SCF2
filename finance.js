@@ -908,6 +908,8 @@ function FinanceReportTab({entries,setEntries,debts,setDebts,openings,setOpening
   const delDebt=id=>window.scfConfirm('Xóa khoản công nợ này?','Xóa dữ liệu',true).then(ok=>ok&&setDebts(p=>p.filter(x=>x.id!==id)));
   const exportEntries=monthEntries.map(x=>({date:x.date,direction:x.direction==='in'?'Tiền vào':'Tiền ra',category:x.category,partner:x.partnerName,method:x.method==='cash'?'Tiền mặt':'Ngân hàng',amount:x.amount,pnl:x.pnlType==='revenue'?'Doanh thu':x.pnlType==='expense'?'Chi phí':'Không tính',reference:x.reference,bank:x.transferBank||'',transactionTime:x.transferTime||'',transferImage:x.transferImage||'',note:x.note}));
   const year=month.slice(0,4);
+  // V1015: tháng cũ → tải đơn từ kho lưu; tab Năm tải cả năm.
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(tab==='year'?year+'-01-01':month+'-01',tab==='year'?year+'-12-31':month+'-28');
   const electricEntries=entries.filter(x=>x.category==='Chi phí Điện nước'&&(x.utilityType==='Điện'||Array.isArray(x.utilityInvoices)));
   const electricInvoiceRows=monthEntries.filter(x=>electricEntries.includes(x)).flatMap(entry=>{
     const invoices=Array.isArray(entry.utilityInvoices)?entry.utilityInvoices:[];
