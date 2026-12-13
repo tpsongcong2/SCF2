@@ -898,6 +898,8 @@ function scfDriverPayByType(rows){
 }
 function DriverTripWorkReportTab({trips,orders,products,customers,employees,currentUser,onOpenTrips,setTrips}){
   const[month,setMonth]=useLS('scf_driver_report_month_'+currentUser.id,isoDate().slice(0,7));
+  // V1020: tháng cũ → tải chuyến & đơn của tháng từ kho lưu, để Admin sửa được Công thực tế (app tự đưa chuyến về khi lưu).
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(/^\d{4}-\d{2}$/.test(String(month||''))?month+'-01':'',/^\d{4}-\d{2}$/.test(String(month||''))?month+'-28':'');
   const[driverFilter,setDriverFilter]=useLS('scf_driver_report_driver_'+currentUser.id,'');
   const[shiftFilter,setShiftFilter]=useLS('scf_driver_report_shift_'+currentUser.id,[]);
   const[listSelection,setListSelection]=useState(null);
@@ -940,7 +942,11 @@ function DriverTripWorkReportTab({trips,orders,products,customers,employees,curr
   },[baseReport,trips,selectedName,isAdminViewer,workRules]);
   const saveActualPay=(row,value)=>{
     if(!isAdminViewer||typeof setTrips!=='function'||window.__SCF_ACCESS_CONTEXT?.readOnly){window.showToast('Chỉ Admin được sửa công thực tế.','warn');return;}
-    if(!(trips||[]).some(trip=>String(trip.id)===String(row.id))){window.showToast('Chưa tải được chuyến này. Hãy tải lại trang.','warn');return;}
+    if(!(trips||[]).some(trip=>String(trip.id)===String(row.id))){
+      // Chuyến tháng cũ đang được tải từ kho lưu: tải xong (vài giây) là sửa được.
+      if(typeof window.scfArchiveEnsureRange==='function')window.scfArchiveEnsureRange(row.deliveryDate||month+'-01',row.deliveryDate||month+'-28');
+      window.showToast('Đang tải chuyến cũ từ kho lưu — đợi vài giây rồi nhập lại công thực tế.','warn');return;
+    }
     const stamp=fmtDT();
     setTrips(prev=>prev.map(trip=>String(trip.id)===String(row.id)?{...trip,driverActualPay:value,driverActualPayBy:currentUser?.name||'',driverActualPayAt:stamp}:trip));
     window.showToast(value===null?'Đã đưa công thực tế về mặc định.':'Đã lưu công thực tế '+Number(value).toLocaleString('vi-VN')+' đ.','success');
