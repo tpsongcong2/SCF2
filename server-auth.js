@@ -76,7 +76,8 @@ async function invokeScfAuthOnce(options,timeoutMs=SCF_AUTH_REQUEST_TIMEOUT_MS){
   let timer,status=0,outcome='error',server,sentBytes=0,packedBytes=0;
   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();const error=new Error('Supabase timeout — '+action+' — mã '+diagnosticId);error.code='SCF_REMOTE_TIMEOUT';reject(error);},Math.max(1000,Number(timeoutMs)||SCF_AUTH_REQUEST_TIMEOUT_MS));});
   try{
-    let body={...options.body,diagnosticId,...(SCF_GZIP_SUPPORTED?{scfGzip:1}:{})};
+    // V1017: gửi kèm phiên bản app (trong nội dung, không dùng header) để máy chủ chặn app cũ khi bật kho lưu đơn cũ.
+    let body={...options.body,diagnosticId,scfBuild:typeof SCF_BUILD_VERSION==='string'?SCF_BUILD_VERSION:'',...(SCF_GZIP_SUPPORTED?{scfGzip:1}:{})};
     const text=JSON.stringify(body);sentBytes=text.length;
     const packed=await scfPackRequestBody(text);
     if(packed){packedBytes=packed.length;body={action:'packed',packedAction:action,key:String(options.body?.key||''),diagnosticId,scfPacked:packed,...(SCF_GZIP_SUPPORTED?{scfGzip:1}:{})};}

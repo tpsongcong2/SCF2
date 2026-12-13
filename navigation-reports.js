@@ -2099,42 +2099,117 @@ function scfHealthAlert(health){
   return null;
 }
 // V1014: tách dữ liệu đơn & chuyến — bước 2: công tắc (luôn TẮT ở bản này) + CHẠY THỬ (chỉ đếm, không chuyển dữ liệu).
-async function scfArchiveCall(operation,extra={}){
-  const {data,error}=await invokeScfAuth({body:{action:'order_archive',operation,...extra}},60000);
+async function scfArchiveCall(operation,extra={},timeoutMs=60000){
+  const {data,error}=await invokeScfAuth({body:{action:'order_archive',operation,...extra}},timeoutMs);
   if(error)throw Error(error.message||'Máy chủ chưa trả lời.');
   if(data?.error)throw Error(data.error);
   return data||{};
 }
 function scfArchiveMb(bytes){const n=Number(bytes)||0;return (n/1048576).toFixed(n>=10485760?1:2).replace('.',',')+' MB';}
 function scfArchiveVnDate(value){const s=String(value||'').slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(s)?s.split('-').reverse().join('/'):'—';}
+const SCF_ARCHIVE_RUN_LABELS={dry_run:'Chạy thử',move:'Chuyển sang kho lưu',restore_all:'Gộp trả lại toàn bộ',error:'Lỗi — dữ liệu giữ nguyên',skip:'Bỏ qua'};
+const SCF_ARCHIVE_KEEP_REASONS={editedLastHour:'vừa sửa trong 1 giờ',openTrip:'đang giao / chờ duyệt',tripStays:'có chuyến còn mới',orderStays:'có đơn còn mới',warehouseLinkStays:'có đơn kho liên quan còn mới',undated:'không có ngày giao',noId:'không có mã',duplicateId:'trùng mã',alreadyArchived:'mã đã có trong kho lưu'};
+function scfArchiveRunSummary(run){
+  const r=run?.result||{};
+  if(run?.mode==='error'||r.ok===false&&r.error)return r.error||'Lỗi';
+  if(run?.mode==='restore_all')return 'Trả về '+Number(r.orders?.returned||0).toLocaleString('vi-VN')+' đơn, '+Number(r.trips?.returned||0).toLocaleString('vi-VN')+' chuyến · công tắc TẮT';
+  if(run?.mode==='move'){
+    const reasons=['orders','trips'].flatMap(k=>Object.entries(r[k]?.keptReasons||{}).map(([w,n])=>n+' '+(k==='orders'?'đơn':'chuyến')+' '+(SCF_ARCHIVE_KEEP_REASONS[w]||w)));
+    return 'Chuyển '+Number(r.orders?.moved||0).toLocaleString('vi-VN')+' đơn, '+Number(r.trips?.moved||0).toLocaleString('vi-VN')+' chuyến'
+      +(r.hotBytesBefore?' · khối hằng ngày '+scfArchiveMb(r.hotBytesBefore)+' → '+scfArchiveMb(r.hotBytesAfter):'')
+      +(r.ms?' · '+(Number(r.totalMs||r.ms)/1000).toFixed(1).replace('.',',')+' giây':'')
+      +(reasons.length?' · giữ lại: '+reasons.join(', '):'');
+  }
+  if(run?.mode==='dry_run')return 'Sẽ chuyển '+Number(r.orders?.move||0).toLocaleString('vi-VN')+' đơn, '+Number(r.trips?.move||0).toLocaleString('vi-VN')+' chuyến';
+  return '';
+}
 function ScfArchivePanel(){
-  const[info,setInfo]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[plan,setPlan]=useState(null);
-  const load=async()=>{setError('');try{const d=await scfArchiveCall('status');setInfo(d);if(!plan&&d.lastRun?.mode==='dry_run')setPlan({...d.lastRun.result,at:d.lastRun.at,actor:d.lastRun.actor});}catch(e){setError(e.message);}};
+  const[info,setInfo]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[plan,setPlan]=useState(null),[notice,setNotice]=useState('');
+  const load=async()=>{setError('');try{const d=await scfArchiveCall('status');setInfo(d);if(!plan){const dry=(d.runs||[]).find(r=>r.mode==='dry_run');if(dry)setPlan({...dry.result,at:dry.at,actor:dry.actor});}}catch(e){setError(e.message);}};
   useEffect(()=>{load();},[]);
-  const dryRun=async()=>{setBusy('dry');setError('');try{const d=await scfArchiveCall('dry_run');setPlan({...d.plan,at:new Date().toISOString()});await load();}catch(e){setError(e.message);}finally{setBusy('');}};
-  const state=info?.state;
+  const after=()=>{window.scfArchiveResetInfo?.();return load();};
+  // Máy chủ chạy bằng lịch trong vòng 1 phút: theo dõi tới khi có kết quả mới (tối đa ~4 phút).
+  const waitScheduled=async mode=>{
+    const before=Math.max(0,...((info?.runs||[]).map(r=>Number(r.id)||0)));
+    setNotice('Đã xếp lịch — máy chủ sẽ '+(mode==='move'?'sao lưu rồi chuyển':'chụp lại rồi gộp trả lại')+' trong vòng 1 phút. Có thể để trang này mở để xem kết quả.');
+    window.scfArchiveResetInfo?.();
+    for(let i=0;i<24;i++){
+      await new Promise(done=>setTimeout(done,10000));
+      let d=null;try{d=await scfArchiveCall('status');}catch{continue;}
+      setInfo(d);
+      const fresh=(d.runs||[]).find(r=>Number(r.id)>before&&(r.mode===mode||r.mode==='error'));
+      if(fresh&&!d.pending){if(fresh.mode==='error'){setNotice('');setError('Chưa chạy được (dữ liệu giữ nguyên): '+scfArchiveRunSummary(fresh));}else setNotice(scfArchiveRunSummary(fresh));window.scfArchiveResetInfo?.();return;}
+    }
+    setNotice('Máy chủ chưa báo kết quả sau 4 phút — tải lại trang này sau ít phút để xem.');
+  };
+  const run=async(key,task)=>{setBusy(key);setError('');setNotice('');try{await task();}catch(e){setError(e.message);}finally{setBusy('');}};
+  const dryRun=()=>run('dry',async()=>{const d=await scfArchiveCall('dry_run');setPlan({...d.plan,at:new Date().toISOString()});await load();});
+  const state=info?.state,enabled=state?.enabled===true;
+  const archived=(info?.archive||[]).reduce((t,r)=>{const k=r.kind==='trips'?'trips':'orders';t[k].count+=Number(r.item_count)||0;t[k].bytes+=Number(r.bytes)||0;t[k].days++;t.from=!t.from||r.day<t.from?r.day:t.from;t.to=!t.to||r.day>t.to?r.day:t.to;return t;},{orders:{count:0,bytes:0,days:0},trips:{count:0,bytes:0,days:0},from:'',to:''});
+  const hasArchive=archived.orders.count+archived.trips.count>0;
+  const toggle=()=>run('toggle',async()=>{
+    if(!enabled){
+      const ok=await window.scfConfirm('Bật tách dữ liệu đơn & chuyến?\n\n• Mỗi đêm 0h05 máy chủ tự chuyển đơn/chuyến cũ hơn '+(state?.keepDays||7)+' ngày sang kho lưu (sao lưu lúc 23h40 trước đó).\n• Từ lúc bật, app CŨ (trước V1017, kể cả FACE MASK bản cũ) KHÔNG lưu được đơn/chuyến — hãy cập nhật app trên mọi máy.\n• Xem ngày/tháng cũ vẫn được, app tự tải từ kho lưu.\n\nBật xong, bấm "Chuyển ngay" để chuyển lần đầu (hoặc chờ 0h05).','Bật kho lưu đơn cũ',false,'Bật');
+      if(!ok)return;
+    }else{
+      const ok=await window.scfConfirm('Tắt tách dữ liệu?\n\nTừ đêm nay máy chủ KHÔNG chuyển thêm. Đơn/chuyến đã ở kho lưu vẫn nằm trong kho lưu và vẫn xem được. Muốn đưa tất cả về như cũ thì dùng "Gộp trả lại toàn bộ".','Tắt kho lưu đơn cũ',true,'Tắt');
+      if(!ok)return;
+    }
+    await scfArchiveCall('save_settings',{enabled:!enabled,keepDays:state?.keepDays||7});
+    setNotice(enabled?'Đã tắt. Máy chủ sẽ không chuyển thêm.':'Đã bật. Bấm "Chuyển ngay" để chuyển lần đầu, hoặc để máy chủ tự chuyển lúc 0h05.');
+    await after();
+  });
+  const moveNow=()=>run('move',async()=>{
+    const ok=await window.scfConfirm('Chuyển ngay đơn/chuyến cũ hơn '+(state?.keepDays||7)+' ngày sang kho lưu?\n\n• Máy chủ sao lưu trước, rồi chuyển trong một lần; đếm lại trước/sau, lệch là tự hủy, dữ liệu giữ nguyên.\n• Máy chủ chạy trong vòng 1 phút sau khi bấm; lần đầu mất khoảng 10–60 giây, trong lúc đó việc lưu đơn của người khác phải chờ.\n• Nên bấm lúc vắng người dùng, tốt nhất ngay sau khi Restart project.','Chuyển ngay',false,'Chuyển');
+    if(!ok)return;
+    await scfArchiveCall('move_now',{},30000);
+    await waitScheduled('move');
+  });
+  const restoreAll=()=>run('restore',async()=>{
+    const ok=await window.scfConfirm('Gộp trả lại TOÀN BỘ kho lưu về khối đơn hằng ngày?\n\n• Toàn bộ '+archived.orders.count.toLocaleString('vi-VN')+' đơn và '+archived.trips.count.toLocaleString('vi-VN')+' chuyến cũ quay về như trước khi tách.\n• Công tắc tự TẮT. Khối đơn hằng ngày sẽ lớn lại (máy chủ nặng RAM như trước).\n• Chỉ dùng khi tách dữ liệu gây lỗi.','Gộp trả lại toàn bộ',true,'Gộp trả lại');
+    if(!ok)return;
+    await scfArchiveCall('restore_all',{},30000);
+    await waitScheduled('restore_all');
+  });
   const row=(label,p)=>p&&h('tr',{key:label},h('td',null,h('b',null,label)),
     h('td',null,(Number(p.total)||0).toLocaleString('vi-VN'),h('div',{className:'scf-archive-sub'},scfArchiveMb(p.bytesTotal))),
     h('td',null,h('span',{style:{color:'#16835d',fontWeight:700}},(Number(p.keep)+Number(p.undated||0)).toLocaleString('vi-VN')),h('div',{className:'scf-archive-sub'},scfArchiveMb(p.bytesKeep)+(p.oldestKeep?' · từ '+scfArchiveVnDate(p.oldestKeep):''))),
     h('td',null,h('span',{style:{color:'#185FA5',fontWeight:700}},(Number(p.move)||0).toLocaleString('vi-VN')),h('div',{className:'scf-archive-sub'},scfArchiveMb(p.bytesMove)+(p.newestMove?' · đến '+scfArchiveVnDate(p.newestMove):''))),
     h('td',null,(p.months||[]).map(m=>h('div',{key:m.month,className:'scf-archive-sub'},'Tháng '+m.month.slice(5)+'/'+m.month.slice(0,4)+': '+Number(m.count).toLocaleString('vi-VN')+' · '+scfArchiveMb(m.bytes)))));
   const pct=plan?.orders?.bytesTotal?Math.round(100-(Number(plan.orders.bytesKeep)/Number(plan.orders.bytesTotal))*100):null;
+  const runs=(info?.runs||[]).filter(r=>r.mode!=='restore').slice(0,6);
   return h('div',{className:'card scf-archive-panel'},
-    h('div',{className:'scf-usage-section-title'},'Tách dữ liệu đơn & chuyến (giữ '+(state?.keepDays||7)+' ngày, phần cũ chuyển sang kho lưu theo tháng)'),
+    h('div',{className:'scf-usage-section-title'},'Tách dữ liệu đơn & chuyến (giữ '+(state?.keepDays||7)+' ngày gần nhất, phần cũ chuyển sang kho lưu)'),
     h('div',{className:'scf-archive-head'},
-      h('span',{className:'scf-archive-switch off'},h('i',{className:'ti ti-toggle-left'}),' Công tắc: TẮT'),
-      h('span',{className:'scf-archive-note'},'Bước 2 — chỉ chạy thử để đếm, chưa chuyển dữ liệu. Công tắc mở ở bước 4 sau khi app đọc được kho lưu.'),
-      h('button',{className:'bp',type:'button',disabled:!!busy||!info?.ready,onClick:dryRun},h('i',{className:'ti '+(busy==='dry'?'ti-refresh spin':'ti-player-play')}),busy==='dry'?' Đang chạy thử…':' Chạy thử (chỉ đếm)')),
+      h('span',{className:'scf-archive-switch '+(enabled?'on':'off')},h('i',{className:'ti '+(enabled?'ti-toggle-right':'ti-toggle-left')}),enabled?' Công tắc: BẬT':' Công tắc: TẮT'),
+      h('span',{className:'scf-archive-note'},enabled?'Sao lưu 23h40 · tự chuyển đơn/chuyến cũ lúc 0h05 mỗi đêm. App cũ (trước V1017) không lưu được đơn/chuyến.':'Đang tắt: không chuyển gì. Bật để máy chủ tự chuyển mỗi đêm 0h05.'),
+      h('button',{className:enabled?'bs':'bp',type:'button',disabled:!!busy||!info?.ready||!enabled&&!info?.moveReady,onClick:toggle,title:!info?.moveReady?'Cần chạy SQL V1017 trước':''},h('i',{className:'ti '+(busy==='toggle'?'ti-refresh spin':enabled?'ti-toggle-left':'ti-toggle-right')}),enabled?' Tắt':' Bật'),
+      h('button',{className:'bp',type:'button',disabled:!!busy||!enabled||!!info?.pending,onClick:moveNow},h('i',{className:'ti '+(busy==='move'?'ti-refresh spin':'ti-archive')}),busy==='move'?' Đang chuyển…':' Chuyển ngay'),
+      h('button',{className:'bs',type:'button',disabled:!!busy||!info?.ready,onClick:dryRun},h('i',{className:'ti '+(busy==='dry'?'ti-refresh spin':'ti-player-play')}),busy==='dry'?' Đang chạy thử…':' Chạy thử (chỉ đếm)'),
+      hasArchive&&h('button',{className:'bs',type:'button',style:{color:'#b42318'},disabled:!!busy||!!info?.pending,onClick:restoreAll},h('i',{className:'ti '+(busy==='restore'?'ti-refresh spin':'ti-arrow-back-up')}),busy==='restore'?' Đang gộp trả lại…':' Gộp trả lại toàn bộ')),
     error&&h('div',{className:'scf-usage-alert danger'},h('i',{className:'ti ti-alert-triangle'}),' ',error),
+    info?.pending&&!busy&&h('div',{className:'scf-usage-alert info'},h('i',{className:'ti ti-clock'}),' Đang chờ máy chủ chạy "'+(info.pending.mode==='move'?'Chuyển ngay':'Gộp trả lại')+'"'+(info.pending.actor?' ('+info.pending.actor+')':'')+' — bấm lúc '+new Date(info.pending.at).toLocaleTimeString('vi-VN')+'.'),
+    notice&&h('div',{className:'scf-usage-alert ok'},h('i',{className:'ti ti-circle-check'}),' ',notice),
     info&&!info.ready&&h('div',{className:'scf-usage-alert warn'},h('i',{className:'ti ti-database-cog'}),' ',info.error||'Chưa chạy SQL V1014.'),
+    info?.ready&&!info.moveReady&&h('div',{className:'scf-usage-alert warn'},h('i',{className:'ti ti-database-cog'}),' Chưa chạy SQL V1017 (20261215_order_archive_move.sql) — chưa bật được.'),
+    h('div',{className:'scf-archive-meta'},hasArchive
+      ?'Kho lưu: '+archived.orders.count.toLocaleString('vi-VN')+' đơn ('+scfArchiveMb(archived.orders.bytes)+') · '+archived.trips.count.toLocaleString('vi-VN')+' chuyến ('+scfArchiveMb(archived.trips.bytes)+') · ngày giao '+scfArchiveVnDate(archived.from)+' – '+scfArchiveVnDate(archived.to)
+      :'Kho lưu đang trống.'),
+    runs.length>0&&h('div',{className:'tw'},h('table',null,
+      h('thead',null,h('tr',null,...['Lúc','Việc','Người chạy','Kết quả'].map(c=>h('th',{key:c},c)))),
+      h('tbody',null,runs.map(r=>h('tr',{key:r.id},
+        h('td',{style:{whiteSpace:'nowrap'}},new Date(r.at).toLocaleString('vi-VN')),
+        h('td',null,h('b',{style:{color:r.mode==='error'?'#b42318':undefined}},SCF_ARCHIVE_RUN_LABELS[r.mode]||r.mode)),
+        h('td',null,r.actor||''),
+        h('td',null,h('span',{className:'scf-archive-sub'},scfArchiveRunSummary(r)))))))),
     plan&&h(React.Fragment,null,
-      h('div',{className:'scf-archive-meta'},'Lần chạy thử: '+new Date(plan.at||plan.generatedAt).toLocaleString('vi-VN')+(plan.actor?' · '+plan.actor:'')+' · Hôm nay '+scfArchiveVnDate(plan.today)+' · giữ đơn/chuyến có ngày giao từ '+scfArchiveVnDate(plan.cutoff)+' trở đi'+(plan.durationMs?' · '+plan.durationMs+' ms':'')),
+      h('div',{className:'scf-archive-meta',style:{marginTop:10}},'Lần chạy thử: '+new Date(plan.at||plan.generatedAt).toLocaleString('vi-VN')+(plan.actor?' · '+plan.actor:'')+' · Hôm nay '+scfArchiveVnDate(plan.today)+' · giữ đơn/chuyến có ngày giao từ '+scfArchiveVnDate(plan.cutoff)+' trở đi'+(plan.durationMs?' · '+plan.durationMs+' ms':'')),
       pct!==null&&h('div',{className:'scf-usage-alert ok'},h('i',{className:'ti ti-chart-arrows-vertical'}),' Khối đơn hằng ngày sẽ giảm từ '+scfArchiveMb(plan.orders.bytesTotal)+' còn '+scfArchiveMb(plan.orders.bytesKeep)+' (nhẹ hơn '+pct+'%).'),
       h('div',{className:'tw'},h('table',null,
         h('thead',null,h('tr',null,...['Nhóm','Tổng hiện có','Giữ lại','Sẽ chuyển sang kho lưu','Theo tháng'].map(c=>h('th',{key:c},c)))),
         h('tbody',null,row('Đơn hàng',plan.orders),row('Chuyến giao hàng',plan.trips)))),
       (plan.warnings||[]).length>0&&h('div',{className:'scf-usage-alerts',style:{marginTop:10}},plan.warnings.map((w,i)=>h('div',{key:i,className:'scf-usage-alert info'},h('i',{className:'ti ti-info-circle'}),' ',w))),
-      h('div',{className:'scf-archive-note',style:{marginTop:8}},'Chạy thử chỉ đọc dữ liệu, không thay đổi gì. Nên bấm vào giờ vắng người dùng vì máy chủ phải đọc toàn bộ đơn một lần.')));
+      h('div',{className:'scf-archive-note',style:{marginTop:8}},'Chạy thử chỉ đọc dữ liệu, không thay đổi gì.')));
 }
 // V948: Báo cáo dung lượng & hạn mức Supabase — đủ chỉ tiêu gói, dự báo cuối kỳ, cảnh báo tăng đột biến.
 // Không tải toàn bộ dữ liệu app về máy nữa (trước V948 trang này tải ~26 MB mỗi lần mở): dung lượng từng nhóm do máy chủ đo.

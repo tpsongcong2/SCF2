@@ -400,6 +400,10 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
   const[shift,setShift]=useState(initialPeriod.shift);
   // V904: ô Tổng hợp SX nhảy theo ngày SX của ngày giao đang liên kết.
   if(typeof useScfSplitDate==='function')useScfSplitDate('prod',scfSplitIso(date),iso=>setDate(vnDateFromISO(iso)));
+  // V1017: ngày cũ → tải đơn & chuyến từ kho lưu (lấy rộng ±1 ngày cho ca đêm qua ngày).
+  const archiveDay=typeof scfSplitIso==='function'?scfSplitIso(date):'';
+  const archiveShift=n=>{const d=new Date(archiveDay+'T12:00:00');if(!archiveDay||Number.isNaN(d.getTime()))return '';d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(archiveShift(-1),archiveShift(1));
   // V956: công tắc Xưởng xoay qua các chế độ được cấp; mở lên ở chế độ đầu tiên được cấp (thường là Cả xưởng).
   const allowedWorkshops=scfProductionAllowedWorkshops(currentUser),allowedWorkshopKeys=allowedWorkshops.map(([key])=>key);
   const[workshopChoice,setWorkshop]=useState(()=>allowedWorkshopKeys[0]||'__none__');

@@ -1774,7 +1774,12 @@ function TripQuickSummaryModal({currentUser,employees=[],loadData=scfLoadQuickTr
         setResult({data:{},trips:[],preparedPreview:preview,livePreview:prepared.status==='live',liveAt:prepared.status==='live'?prepared.updatedAt:'',staleSeconds:Number(prepared.staleSeconds)||0,updating:!!prepared.stale,updatedAt:prepared.updatedAt,generation:prepared.generation,title:preview.title,date:selectedDate,dateVN,label:preview.label,group:selectedGroup,count:preview.count,accessKey,showDriverName:selectedDriverName});
         return;
       }
-      const data=await loadData(currentUser);
+      let data=await loadData(currentUser);
+      // V1017: ngày cũ đã chuyển sang kho lưu → tải ngày đó từ kho lưu rồi ghép vào.
+      if(typeof window.scfArchiveEnsureRange==='function'&&typeof scfArchiveMergeServer==='function'){
+        await window.scfArchiveEnsureRange(selectedDate,selectedDate);
+        data={...data,trips:scfArchiveMergeServer('scf_trips',data.trips||[]),orders:scfArchiveMergeServer('scf_orders',data.orders||[])};
+      }
       if(!current())return;
       if(accessKey!==scfQuickSummaryAccessKey(viewerRef.current)||!canViewTripQuickSummary(viewerRef.current))throw Error('Quyền xem đã thay đổi. Hãy chọn lại ngày.');
       const scoped=scfScopeQuickSummaryData(data,viewerRef.current,employees);

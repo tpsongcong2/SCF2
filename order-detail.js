@@ -43,6 +43,8 @@ function OrderDetailListTab({orders,setOrders,products,customers,shifts,trips,cu
     }
     return{from:anchorDate,to:anchorDate};
   })();
+  // V1017: kỳ đang xem có ngày cũ → tự tải đơn & chuyến từ kho lưu.
+  if(typeof useScfArchiveRange==='function')useScfArchiveRange(periodRange.from,periodRange.to);
 
   const pointAreaById=new Map(),pointAreaByName=new Map();
   (customers||[]).forEach(c=>(c.points||[]).forEach(pt=>{

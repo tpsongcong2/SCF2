@@ -1125,7 +1125,9 @@ const scfArchiveMonths=new Map();      // 'YYYY-MM' → chữ ký các ngày đ�
 const scfArchiveMonthTasks=new Map();
 let scfArchiveInfo=null,scfArchiveInfoAt=0,scfArchiveInfoTask=null;
 const scfArchiveRestoreChains={};
-const SCF_ARCHIVE_INFO_TTL_MS=10*60000;
+// V1017: 2 phút (trước 10 phút) — chỉ hỏi khi xem ngày cũ, nên ngắn hơn để thấy ngay ngày vừa chuyển lúc 0h05.
+const SCF_ARCHIVE_INFO_TTL_MS=2*60000;
+window.scfArchiveResetInfo=()=>{scfArchiveInfo=null;scfArchiveInfoAt=0;};
 function scfArchiveNormalize(key,items){const list=Array.isArray(items)?items.filter(item=>item&&String(item.id||'').trim()):[];return key==='scf_orders'&&typeof normalizeOrdersForStorage==='function'?normalizeOrdersForStorage(list):list;}
 function scfArchiveSame(a,b){return a===b||JSON.stringify(a)===JSON.stringify(b);}
 function scfArchiveIso(value){
@@ -1193,7 +1195,8 @@ window.scfArchiveEnsureRange=async function(from,to){
   const a=scfArchiveIso(from),b=scfArchiveIso(to||from);
   if(a&&b&&(a<=b?a:b)>=scfArchiveRecentCut())return false;
   const months=scfArchiveMonthsBetween(from,to);if(!months.length)return false;
-  const info=await scfArchiveLoadInfo();if(!info?.enabled)return false;
+  // Công tắc chỉ quyết định có chuyển thêm hay không; kho lưu còn dữ liệu (kể cả khi đã TẮT) thì vẫn phải đọc.
+  const info=await scfArchiveLoadInfo();if(!info?.enabled&&!(info?.days?.orders||[]).length&&!(info?.days?.trips||[]).length)return false;
   let changed=false;
   for(const month of months){
     const signature=scfArchiveMonthSignature(info,month);
@@ -1235,6 +1238,15 @@ async function scfArchiveRestore(key,ids){
   const snap=scfRemoteSnapshots.get(key);
   if(Array.isArray(snap))scfRemoteSnapshots.set(key,snap.filter(item=>!got.has(String(item?.id||''))).concat(syncSnapshot(items)));
   if(data.updatedAt)scfRemoteVersions.set(key,String(data.updatedAt));
+  // V1017: máy chủ đưa về kèm liên kết (đơn ↔ chuyến). Bỏ các mục đó khỏi danh sách kho lưu trên máy và ghi vào bản gốc
+  // để lần lưu sau không coi là mục mới. Không đổi phiên bản của nhóm kia: lần lưu sau gộp với máy chủ như bình thường.
+  for(const [kind,part] of Object.entries(data.linked||{})){
+    const otherKey='scf_'+kind;if(!SCF_ARCHIVE_KEYS[otherKey]||otherKey===key)continue;
+    const linkedItems=scfArchiveNormalize(otherKey,part?.items);if(!linkedItems.length)continue;
+    const lgot=new Set(linkedItems.map(item=>String(item.id)));lgot.forEach(id=>scfArchiveItems[otherKey].delete(id));
+    const lsnap=scfRemoteSnapshots.get(otherKey);
+    if(Array.isArray(lsnap))scfRemoteSnapshots.set(otherKey,lsnap.filter(item=>!lgot.has(String(item?.id||''))).concat(syncSnapshot(linkedItems)));
+  }
   return items;
 }
 function scfArchiveRestoreThen(key,ids,next){
