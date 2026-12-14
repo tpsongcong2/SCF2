@@ -150,6 +150,23 @@ function scfProductionShiftChoices(rules,date='',present=null){
   }
   return choices;
 }
+// V1027: nút Tiếp cạnh ô chọn ca. Cả ca → cả ca kế tiếp (Ca đêm → Ca chiều → Ca đêm);
+// ca nhỏ → ca nhỏ kế tiếp trong CÙNG ca lớn (Đêm 2H → 3H → 4H → Đêm muộn → 2H; Chiều 14H → 14H30 → Chiều muộn → 14H).
+// Tất cả CA → ca lớn đầu tiên. Đang gộp nhiều ca nhỏ → ca nhỏ sau ca cuối trong nhóm gộp. Trả về '' nếu không có ca để chuyển.
+function scfProductionNextShiftValue(choices,value){
+  const list=Array.isArray(choices)?choices:[];
+  const majors=list.filter(choice=>choice.major);
+  const groupOf=index=>{let major=-1;for(let i=index;i>=0;i--){if(list[i].major){major=i;break;}}if(major<0)return null;const subs=[];for(let i=major+1;i<list.length&&!list[i].major;i++)if(list[i].value!=='all')subs.push(list[i].value);return subs;};
+  const multi=scfProductionShiftMultiIds(value);
+  const current=multi?multi[multi.length-1]:String(value||'');
+  if(!current||current==='all')return majors[0]?.value||'';
+  const index=list.findIndex(choice=>choice.value===current);
+  if(index<0)return majors[0]?.value||'';
+  if(list[index].major){if(majors.length<2)return '';const k=majors.findIndex(choice=>choice.value===current);return majors[(k+1)%majors.length].value;}
+  const subs=groupOf(index)||list.filter(choice=>!choice.major&&choice.value!=='all').map(choice=>choice.value);
+  if(subs.length<2)return multi?subs[0]||'':'';
+  return subs[(subs.indexOf(current)+1)%subs.length];
+}
 // V1001: chọn nhiều ca nhỏ cùng lúc → giá trị '__multi:ID1|ID2', số liệu gộp.
 function scfProductionShiftMultiIds(value){return String(value||'').startsWith('__multi:')?String(value).slice(8).split('|').filter(Boolean):null;}
 function scfProductionShiftMultiLabel(ids,choices){return 'Gộp: '+ids.map(id=>String((choices||[]).find(choice=>choice.value===id)?.label||id).replace(/^(Đêm|Chiều) sớm\s+/,'')).join(' + ');}
@@ -158,6 +175,15 @@ function scfProductionShiftMatches(row,value){
   const multi=scfProductionShiftMultiIds(value);if(multi)return multi.includes(String(row.shift));
   if(value==='__group_night'||value==='__group_afternoon')return normalizeLookupText(row.shiftGroup||row.rule?.group||'')===(value==='__group_night'?'ca dem':'ca chieu');
   return row.shift===value;
+}
+// V1027: nút Tiếp — chuyển ô chọn ca sang ca kế tiếp (xem scfProductionNextShiftValue).
+function ProductionShiftNextButton({value,rules,date='',present=null,onChange,disabled=false}){
+  const choices=scfProductionShiftChoices(rules,date,present);
+  const next=scfProductionNextShiftValue(choices,value);
+  const label=next?(choices.find(choice=>choice.value===next)?.label||''):'';
+  return h('button',{type:'button',className:'production-shift-next','data-scf-action':'view',disabled:disabled||!next,
+    title:next?'Chuyển sang '+label:'Không có ca khác để chuyển','aria-label':next?'Tiếp: chuyển sang '+label:'Tiếp',onClick:()=>{if(next)onChange(next);}},
+    'Tiếp',h('i',{className:'ti ti-chevron-right','aria-hidden':true}));
 }
 function ProductionShiftFilter({value,rules,onChange,date='',present=null}){
   const[open,setOpen]=useState(false),root=React.useRef(null),trigger=React.useRef(null);
@@ -682,6 +708,9 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     popup.document.write(html);popup.document.close();popup.onload=()=>popup.print();
   };
   return h('div',{className:'production-summary-screen',ref:landscapeRef},
+    /* V1026: máy tính (khung rộng ≥ 1100px: toàn màn hình, ô chia 2×1) — phần lọc (kèm chữ Tổng hợp sản xuất, Chốt cuối ca) bên trái, bảng tổng hợp bên phải; điện thoại giữ thứ tự cũ (lọc trên, bảng dưới). */
+    h('div',{className:'production-summary-layout'},
+    h('div',{className:'production-summary-side'},
     h('div',{className:'ptitle production-summary-title'},h('span',null,h('i',{className:'ti ti-clipboard-list',style:{fontSize:20}}),'Tổng hợp sản xuất'),onOpenClosing&&h('button',{type:'button',className:'bp','data-scf-action':'view',onClick:()=>onOpenClosing({workshop:['banh','bot'].includes(workshop)?workshop:'bun'})},'Chốt cuối ca')),
     h('div',{className:'card production-summary-filters',style:{marginBottom:'1.25rem'}},
       h('div',{className:'g3'},
@@ -690,12 +719,13 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
           h('button',{type:'button',className:'production-date-step','data-scf-action':'view','aria-label':'Lùi 1 ngày',title:'Lùi 1 ngày',disabled:snapshotReadOnly||!date,onClick:()=>setDate(d=>scfProductionShiftDate(d,-1))},'«'),
           h('input',{type:'date','aria-label':'Ngày sản xuất',disabled:snapshotReadOnly,value:toIsoDate(date),onChange:e=>setDate(vnDateFromISO(e.target.value)||''),placeholder:'DD/MM/YYYY'}),
           h('button',{type:'button',className:'production-date-step','data-scf-action':'view','aria-label':'Tiến 1 ngày',title:'Tiến 1 ngày',disabled:snapshotReadOnly||!date,onClick:()=>setDate(d=>scfProductionShiftDate(d,1))},'»'),h(ProductionLandscapeButton,{targetRef:landscapeRef})),
-        h('div',{className:'production-shift-row'},h(ProductionShiftFilter,{value:shift,rules,onChange:setShift,date,present:presentShifts}),singleRule&&nextShiftIds.some(id=>rowsForShift(id).length)&&h('button',{type:'button',className:'production-next-shift'+(nextCount?' on':''),'data-scf-action':'view','aria-pressed':nextCount>0,'aria-label':nextCount?'Ẩn ca tiếp':'Hiện ca tiếp',onClick:()=>setNextCount(count=>count?0:1)},nextCount?'Ca tiếp ✓':'Ca tiếp ▸')))),
+        h('div',{className:'production-shift-row'},h(ProductionShiftFilter,{value:shift,rules,onChange:setShift,date,present:presentShifts}),h(ProductionShiftNextButton,{value:shift,rules,date,present:presentShifts,onChange:setShift,disabled:snapshotReadOnly}),singleRule&&nextShiftIds.some(id=>rowsForShift(id).length)&&h('button',{type:'button',className:'production-next-shift'+(nextCount?' on':''),'data-scf-action':'view','aria-pressed':nextCount>0,'aria-label':nextCount?'Ẩn ca tiếp':'Hiện ca tiếp',onClick:()=>setNextCount(count=>count?0:1)},nextCount?'Ca tiếp ✓':'Ca tiếp ▸')))),
         /* V954: bỏ chữ Xưởng sản xuất */h('div',{className:'fl production-workshop-field'},h('label',{className:'production-workshop-spacer','aria-hidden':true},'\u00a0'),h('div',{className:'production-workshop-print'},canTripGroup&&h(ProductionTripGroupSwitch,{value:tripGroup,onChange:changeTripGroup}),allowedWorkshops.length?h(ProductionWorkshopSwitch,{options:allowedWorkshops,value:workshop,onChange:changeWorkshop}):h('span',{className:'trip-summary-group-toggle production-cycle-toggle production-workshop-toggle off','aria-label':'Chưa được cấp xưởng nào'},h('span',{className:'knob'}),h('span',null,'Chưa cấp xưởng')),h('button',{type:'button',className:'bp production-mobile-print','data-scf-action':'view','aria-label':'In đơn sản xuất tổng',title:'In đơn sản xuất tổng',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}))))
 
       )
     ),
-    h('button',{type:'button',className:'bp production-summary-print','data-scf-action':'view',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}),' In đơn sản xuất tổng'),
+    h('button',{type:'button',className:'bp production-summary-print','data-scf-action':'view',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}),' In đơn sản xuất tổng')),
+    h('div',{className:'production-summary-main'},
     rows.length>0&&h('div',{className:'production-mobile-only production-unified-summary prod-v997'},
       h('div',{className:'production-mobile-scope'},h('b',null,scopeLabel),showShiftWeight&&h('strong',{className:'production-scope-weight','aria-label':unknownWeightLines?'Tổng khối lượng đã quy đổi, còn dòng thiếu quy cách':'Tổng khối lượng quy đổi'},(unknownWeightLines?'Đã quy đổi: ':'Tổng: ')+totalWeightKg.toLocaleString('vi-VN',{maximumFractionDigits:3})+' kg')),
       (showShiftWeight||showFamilyWeight)&&unknownWeightLines>0&&h('small',{className:'production-weight-warning',role:'status'},unknownWeightLines+' dòng chưa có khối lượng quy đổi. Cần khai báo kg/đơn vị trong danh mục sản phẩm để tính đủ tổng.'),
@@ -833,7 +863,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
         ))
       )
     )
-  );
+    )));
 }
 
 /* ─── Đơn sản xuất ─── */
