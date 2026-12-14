@@ -86,15 +86,16 @@ function useScfSplitDate(kind,currentIso,apply){
 }
 
 function scfSplitStorageKey(user){return 'scf_split_view_'+String(user?.id||'');}
-// V1023: bố cục 1×1 hoặc 2×2. Hai chế độ:
+// V1023: bố cục (V1025: 1×2, 2×1, 2×2). Hai chế độ:
 //  - Tự vừa khung (fit): các ô đang mở lấp đầy khung; tắt ô thì ô khác giãn ra; kéo đường ranh để đổi kích thước.
 //  - Tự sắp xếp (free): kéo đầu ô để di chuyển, kéo cạnh/góc để đổi kích thước, bấm vào ô để đưa lên trên.
 // Kích thước lưu theo tỉ lệ khung (0..1) nên đổi cỡ cửa sổ trình duyệt vẫn giữ bố cục.
-const SCF_SPLIT_LAYOUTS={'1x1':{n:1,label:'1×1'},'2x2':{n:2,label:'2×2'}};
+// V1025: bỏ 1×1; thêm 1×2 (2 ô cạnh nhau trái/phải) và 2×1 (2 ô trên/dưới).
+const SCF_SPLIT_LAYOUTS={'1x2':{rows:1,cols:2,label:'1×2',title:'2 ô cạnh nhau (trái | phải)'},'2x1':{rows:2,cols:1,label:'2×1',title:'2 ô trên / dưới'},'2x2':{rows:2,cols:2,label:'2×2',title:'4 ô'}};
 const SCF_SPLIT_MODES={fit:'Tự vừa khung',free:'Tự sắp xếp'};
 const SCF_SPLIT_MAX_PANES=4;
 function scfSplitLayoutOf(value){return SCF_SPLIT_LAYOUTS[value]?value:'2x2';}
-function scfSplitPaneCount(layout){const n=SCF_SPLIT_LAYOUTS[scfSplitLayoutOf(layout)].n;return n*n;}
+function scfSplitPaneCount(layout){const l=SCF_SPLIT_LAYOUTS[scfSplitLayoutOf(layout)];return l.rows*l.cols;}
 function scfSplitNums(list,length){return Array.isArray(list)&&list.length===length&&list.every(v=>Number.isFinite(v)&&v>0)?list:null;}
 function scfSplitNorm(list){const sum=list.reduce((a,b)=>a+b,0)||1;return list.map(v=>v/sum);}
 // Ô đang mở → hàng (mỗi hàng tối đa `cols` ô, hàng cuối thiếu thì các ô giãn rộng ra) + đường ranh kéo được.
@@ -176,7 +177,7 @@ function ScfSplitView({currentUser,orders,renderPage,paneClassName,onPaneClickCa
   const[maximized,setMaximized]=React.useState(-1);
   const[saved,setSaved]=React.useState('');
   const gridRef=React.useRef(null);
-  const count=scfSplitPaneCount(layout),cols=SCF_SPLIT_LAYOUTS[layout].n;
+  const count=scfSplitPaneCount(layout),cols=SCF_SPLIT_LAYOUTS[layout].cols;
   const closed=closedBy[layout]||[];
   const open=Array.from({length:count},(_,i)=>i).filter(i=>!closed.includes(i));
   const geo=scfSplitGeometry(open,cols,sizes[layout]);
@@ -280,7 +281,7 @@ function ScfSplitView({currentUser,orders,renderPage,paneClassName,onPaneClickCa
     h('div',{className:'scf-split-bar'},
       h('i',{className:'ti ti-layout-grid','aria-hidden':true}),h('b',null,'Chia màn hình'),
       h('span',{className:'scf-split-layouts',role:'group','aria-label':'Bố cục'},
-        Object.entries(SCF_SPLIT_LAYOUTS).map(([key,item])=>h('button',{key,type:'button','aria-pressed':layout===key,className:'scf-split-layout'+(layout===key?' on':''),onClick:()=>changeLayout(key),title:item.n*item.n+' ô'},item.label))),
+        Object.entries(SCF_SPLIT_LAYOUTS).map(([key,item])=>h('button',{key,type:'button','aria-pressed':layout===key,className:'scf-split-layout'+(layout===key?' on':''),onClick:()=>changeLayout(key),title:item.title},item.label))),
       h('span',{className:'scf-split-layouts',role:'group','aria-label':'Cách sắp xếp ô'},
         Object.entries(SCF_SPLIT_MODES).map(([key,label])=>h('button',{key,type:'button','aria-pressed':mode===key,className:'scf-split-mode'+(mode===key?' on':''),onClick:()=>changeMode(key),
           title:key==='fit'?'Các ô lấp đầy khung; kéo đường ranh giữa các ô để đổi kích thước':'Kéo đầu ô để di chuyển, kéo cạnh/góc để đổi kích thước'},

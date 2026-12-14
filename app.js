@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1023';
+const SCF_BUILD_VERSION='V1025';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -1158,7 +1158,9 @@ function App(){
     }));
     // Creating a notice must not delete old notices from the shared collection.
     setNotifications(prev=>data?.dedupeKey&&(prev||[]).some(item=>item.sourceType==='sync-error'&&item.sourceId===data.dedupeKey&&!item.readAt)?prev:[...rows,...(prev||[])]);
-    setTimeout(()=>window.scfFlushPendingWrites&&window.scfFlushPendingWrites(),900);
+    // V1024: thông báo "Lỗi đồng bộ" không được ép gửi lại ngay cả hàng chờ (đặt lại bộ đếm thử) —
+    // lỗi máy chủ từ chối (vd. dữ liệu không hợp lệ) sẽ lặp vô hạn mỗi ~1 giây. Thông báo vẫn tự gửi theo hàng chờ thường.
+    if(data?.sourceType!=='sync-error')setTimeout(()=>window.scfFlushPendingWrites&&window.scfFlushPendingWrites(),900);
     return rows.length;
   },[cu?.id,cu?.name]);
   const [assetReminderDay,setAssetReminderDay]=useState(scfAssetToday);

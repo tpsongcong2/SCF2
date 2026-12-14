@@ -1,4 +1,4 @@
-const CACHE = 'scf-v1023';
+const CACHE = 'scf-v1025';
 const ASSETS = [
   './',
   './index.html',
@@ -73,9 +73,9 @@ const ASSETS = [
   './production-recipes.js?v=590',
   './production-assignments.js?v=644',
   './permissions.js?v=984',
-  './split-view.js?v=1023',
+  './split-view.js?v=1025',
   './permission-settings.js?v=1013',
-  './app.js?v=1023',
+  './app.js?v=1025',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
