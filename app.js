@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1027';
+const SCF_BUILD_VERSION='V1028';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -67,6 +67,8 @@ SCF_PAGE_DATA['trip-settings']=['shifts'];
 SCF_PAGE_DATA['driver-preview']=['trips','orders','shifts','prod_shifts','prod_shift_rules','customers','products','prodcats'];
 SCF_PAGE_DATA.split=[...new Set(['delivery','prodsummary','invoicereport','marketsales'].flatMap(key=>SCF_PAGE_DATA[key]||[]))];
 // V1022: trang không đặt được vào ô chia màn hình (trang khung / điện thoại / tải toàn bộ dữ liệu).
+// V1028: trang có sẵn nút hiện/ẩn menu.
+const SCF_PAGES_WITH_MENU_TOGGLE=new Set(['delivery','deliverymobile','orderdetail','split']);
 const SCF_SPLIT_EXCLUDED_PAGES=new Set(['split','welcome','mobile-home','deliverymobile','backup','driver-preview']);
 function scfPageDataKeys(page,allKeys){
   const keys=['company','ui_settings','notifications'];
@@ -851,7 +853,8 @@ function App(){
     history.pushState({...history.state,scfPage:page},'');
   },[page]);
   // V904: rời chế độ chia màn hình về trang trước (hoặc Đơn hàng).
-  const exitSplitView=()=>{if(history.state?.scfPage==='split'&&history.length>1)history.back();else setPage('delivery');};
+  // V1028: Thoát chia → luôn về Đơn hàng (không quay lại trang cũ như trang thời tiết) và hiện lại menu.
+  const exitSplitView=()=>{setMenuHidden(false);setPage(scfCanOpenUserPage(cu,'delivery',{mobile:isPhone,faceMask:isFaceMask})?'delivery':homePage);};
   const goBackPage=()=>{
     if(page===homePage)return;
     if(history.state?.scfPage===page)history.back();
@@ -1361,6 +1364,8 @@ canAccess(cu.role,'cashflowreport',cu.permissions)&&page==='cashflowreport'&&h(F
     warehouseMerging&&h('div',{role:'alert',style:{position:'fixed',inset:0,zIndex:100000,background:'rgba(0,0,0,.25)',display:'grid',placeItems:'center'}},h('div',{style:{background:'#fff',padding:24,borderRadius:12}},'Đang gộp PAC và xác nhận trên máy chủ…')),
     h(ProductionPushIdentity,{currentUser:cu,onOpen:()=>{setProductionPreviewOpen(false);setPage('notifications');window.scfSyncNow?.();},onOpenPage:target=>{setProductionPreviewOpen(false);setPage(canAccess(cu.role,target,cu.permissions)?target:'notifications');}}),
     h('div',{className:'main'},
+      // V1028: menu đang ẩn mà trang không có nút hiện menu riêng (chỉ Đơn hàng, Chi tiết đơn, Chia màn hình có) → nút nổi để không bị kẹt.
+      menuHidden&&!SCF_PAGES_WITH_MENU_TOGGLE.has(page)&&h('button',{type:'button',className:'scf-show-menu-fab','data-scf-action':'view',title:'Hiện menu (Ctrl+Shift+A)',onClick:()=>setMenuHidden(false)},h('i',{className:'ti ti-menu-2','aria-hidden':true}),'Hiện menu'),
       !menuHidden&&h('div',{className:'topbar'+(page!=='welcome'?' mobile-subpage-topbar':'')},
         h('div',{className:'topbar-main'},
           h('div',{className:'topbar-brand'},
