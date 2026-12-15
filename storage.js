@@ -368,6 +368,43 @@ document.addEventListener('keydown',e=>{
 const scfLocalWrites=new Map();
 const scfRemoteVersions=new Map();
 const scfRemoteSnapshots=new Map();
+// V1032: bản máy chủ lần tải gần nhất của đơn/chuyến + số thứ tự nhật ký → lần sau chỉ tải các mục đã đổi.
+// Chỉ cập nhật khi TẢI (không khi lưu) nên luôn đúng bằng bản máy chủ tại mốc đó.
+const scfDeltaBases=new Map();
+const SCF_DELTA_KEYS=new Set(['scf_orders','scf_trips']);
+function scfRebuildCollectionDelta(base,delta){
+  if(!Array.isArray(base)||!delta||!Array.isArray(delta.ids)||!Array.isArray(delta.items))return null;
+  const changed=new Map(),old=new Map();
+  for(const item of delta.items){const id=String(item?.id||'');if(!id||changed.has(id))return null;changed.set(id,item);}
+  for(const item of base){const id=String(item?.id||'');if(!id||old.has(id))return null;old.set(id,item);}
+  const seen=new Set(),out=[];
+  for(const raw of delta.ids){
+    const id=String(raw??'');if(!id||seen.has(id))return null;seen.add(id);
+    const item=changed.has(id)?changed.get(id):old.get(id);
+    if(!item)return null; // mục mới vào khoảng xem / bản cũ thiếu → tải cả danh sách
+    out.push(item);
+  }
+  return out;
+}
+async function scfLoadCollectionSmart(key){
+  const actor=String(window.__SCF_ACCESS_CONTEXT?.employeeId||'');
+  const base=SCF_DELTA_KEYS.has(key)?scfDeltaBases.get(key):null;
+  const usable=base&&base.actor===actor&&Number.isSafeInteger(base.seq)&&Array.isArray(base.value);
+  if(usable){
+    const loaded=await serverLoadPermittedCollection(key,{since:base.seq});
+    if(!loaded.delta)return loaded;
+    const value=scfRebuildCollectionDelta(base.value,loaded.delta);
+    // Sao chép để app không dùng chung đối tượng với bản gốc lưu trong máy (giống khi tải cả danh sách).
+    if(value)return{value:syncSnapshot(value),updatedAt:loaded.updatedAt,changeSeq:loaded.changeSeq};
+  }
+  const loaded=await serverLoadPermittedCollection(key);
+  return loaded.delta?{value:undefined,updatedAt:loaded.updatedAt}:loaded;
+}
+function scfRememberDeltaBase(key,loaded,snapshot){
+  if(!SCF_DELTA_KEYS.has(key))return;
+  if(loaded&&Number.isSafeInteger(loaded.changeSeq)&&Array.isArray(snapshot))scfDeltaBases.set(key,{seq:loaded.changeSeq,value:snapshot,actor:String(window.__SCF_ACCESS_CONTEXT?.employeeId||'')});
+  else scfDeltaBases.delete(key);
+}
 window.scfAcceptWarehouseMergeReceipt=function(receipt){
   const update=(rows,changes,removed=[])=>{const ids=new Set(removed.map(String)),byId=new Map(changes.map(row=>[String(row.id),row]));return(rows||[]).filter(row=>!ids.has(String(row.id))).map(row=>{const id=String(row.id),next=byId.get(id);byId.delete(id);return next||row;}).concat([...byId.values()]);};
   scfRemoteSnapshots.set('scf_orders',update(scfRemoteSnapshots.get('scf_orders'),receipt.orders,receipt.removedIds));
@@ -430,14 +467,15 @@ async function dbGetRequired(key,def){
     const before=scfLocalWrites.get(key);
     try{
       setSyncState('syncing','Đang nhận '+syncCollectionLabel(key));
-      const loaded=await serverLoadPermittedCollection(key);
+      const loaded=await scfLoadCollectionSmart(key);
       const latest=scfLocalWrites.get(key),queued=readSyncQueue()[key];
       if(queued)return queued.value;
       if(latest!==before)return latest.value;
       const value=loaded&&Object.prototype.hasOwnProperty.call(loaded,'value')&&loaded.value!==undefined?loaded.value:def;
       if(Array.isArray(def)&&!Array.isArray(value))throw new Error('Dữ liệu trả về không đúng định dạng.');
       scfRemoteVersions.set(key,String(loaded?.updatedAt||''));
-      scfRemoteSnapshots.set(key,syncSnapshot(value));setSyncState('synced');return value;
+      const snapshot=syncSnapshot(value);scfRemoteSnapshots.set(key,snapshot);scfRememberDeltaBase(key,loaded,snapshot);
+      setSyncState('synced');return value;
     }catch(error){setSyncState('error','Không tải được '+syncCollectionLabel(key));throw new Error('Không tải được '+key+': '+(error.message||'Lỗi kết nối'));}
   }
   const before=scfLocalWrites.get(key);
@@ -482,9 +520,10 @@ async function dbGet(key,def){
   if(serverAuthEnabled()&&SCF_EDGE_WRITE_KEYS.has(key)){
     try{
       setSyncState('syncing','Đang nhận '+syncCollectionLabel(key));
-      const loaded=await serverLoadPermittedCollection(key);
+      const loaded=await scfLoadCollectionSmart(key);
       const value=loaded&&Object.prototype.hasOwnProperty.call(loaded,'value')&&loaded.value!==undefined?loaded.value:def;
-      scfRemoteVersions.set(key,String(loaded?.updatedAt||''));scfRemoteSnapshots.set(key,syncSnapshot(value));setSyncState('synced');return value;
+      const snapshot=syncSnapshot(value);scfRemoteVersions.set(key,String(loaded?.updatedAt||''));scfRemoteSnapshots.set(key,snapshot);scfRememberDeltaBase(key,loaded,snapshot);
+      setSyncState('synced');return value;
     }catch(error){setSyncState('error','Không tải được '+syncCollectionLabel(key));return def;}
   }
   // Khi online thì ưu tiên dữ liệu mới từ Supabase để các máy đồng bộ với nhau.

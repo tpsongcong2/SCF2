@@ -85,7 +85,10 @@ function useScfSplitDate(kind,currentIso,apply){
   },[currentIso,!!ctx]);
 }
 
-function scfSplitStorageKey(user){return 'scf_split_view_'+String(user?.id||'');}
+// V1033: mặc định 2×1 — trên: Đơn hàng, dưới: Tổng hợp sản xuất (Tự vừa khung). Đổi khóa lưu để bố cục cũ không đè mặc định mới;
+// bấm "Lưu bố cục" thì lần sau mở lại đúng bố cục đã lưu.
+const SCF_SPLIT_DEFAULT_LAYOUT='2x1';
+function scfSplitStorageKey(user){return 'scf_split_view_v2_'+String(user?.id||'');}
 // V1023: bố cục (V1025: 1×2, 2×1, 2×2). Hai chế độ:
 //  - Tự vừa khung (fit): các ô đang mở lấp đầy khung; tắt ô thì ô khác giãn ra; kéo đường ranh để đổi kích thước.
 //  - Tự sắp xếp (free): kéo đầu ô để di chuyển, kéo cạnh/góc để đổi kích thước, bấm vào ô để đưa lên trên.
@@ -134,7 +137,7 @@ function scfSplitReadLayout(user,allowed){
     const r=saved?.rects?.[key];
     if(r&&typeof r==='object')rects[key]=Object.fromEntries(Object.entries(r).filter(([i])=>Number(i)<count).map(([i,v])=>[i,scfSplitClampRect(v)]));
   }
-  return{panes,linked:saved?.linked!==false,layout:scfSplitLayoutOf(saved?.layout),mode:saved?.mode==='free'?'free':'fit',closed,sizes,rects};
+  return{panes,linked:saved?.linked!==false,layout:SCF_SPLIT_LAYOUTS[saved?.layout]?saved.layout:SCF_SPLIT_DEFAULT_LAYOUT,mode:saved?.mode==='free'?'free':'fit',closed,sizes,rects};
 }
 // Trang ngoài 4 trang chính: tải dữ liệu + giao diện của trang khi đặt vào ô (do app truyền ensurePage).
 function ScfSplitPaneLoader({page,label,ensurePage,render}){

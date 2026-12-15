@@ -250,11 +250,15 @@ async function serverRegisterOwnFace(faceTemplate){
   if(error||!data?.ok||!data?.employee)throw new Error(await serverFunctionErrorMessage(error,data,'Không đăng ký được khuôn mặt.'));
   return data.employee;
 }
-async function serverLoadPermittedCollection(key){
+async function serverLoadPermittedCollection(key,options){
   if(!sb)throw new Error('Chưa kết nối được máy chủ dữ liệu.');
-  const{data,error}=await invokeScfAuth({body:{action:'load_permitted_collection',key:String(key||'')}});
+  // V1032: đơn/chuyến gửi mốc "since" → máy chủ (V1032) chỉ trả các mục đã đổi + danh sách mã.
+  const since=options&&Number.isSafeInteger(options.since)&&options.since>=0?options.since:undefined;
+  const{data,error}=await invokeScfAuth({body:{action:'load_permitted_collection',key:String(key||''),...(since===undefined?{}:{since})}});
   if(error||!data?.ok)throw new Error(await serverFunctionErrorMessage(error,data,'Không tải được dữ liệu.'));
-  return{value:data.value,updatedAt:data.updatedAt||''};
+  const changeSeq=Number.isSafeInteger(Number(data.changeSeq))&&data.changeSeq!==null&&data.changeSeq!==undefined?Number(data.changeSeq):undefined;
+  if(data.delta&&typeof data.delta==='object')return{delta:data.delta,updatedAt:data.updatedAt||'',changeSeq};
+  return{value:data.value,updatedAt:data.updatedAt||'',changeSeq};
 }
 
 async function serverLoadPermittedCollectionVersions(keys){
