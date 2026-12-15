@@ -1997,6 +1997,19 @@ function PrintByCustomerModal({orders,customers,products,company,trips=[],initia
   const toggleOne=(id,checked)=>setSelected(p=>({...p,[id]:checked}));
 
   const [sendingA4,setSendingA4]=useState(false);const [flip,setFlip]=useState(false);useEffect(()=>{setFlip(false);},[tpl]);const [mobilePrintRoute,setMobilePrintRoute]=useState(()=>scfIsPhonePrint()?'cloud':'');
+  const [excelBusy,setExcelBusy]=useState(false);const canExcel=!simulate&&typeof scfCanExportSlipExcel==='function'&&scfCanExportSlipExcel();
+  const doExcel=async()=>{
+    if(excelBusy)return;
+    if(!selectedOrders.length){window.showToast('Chọn ít nhất 1 đơn để xuất!','warn');return;}
+    setExcelBusy(true);
+    try{
+      const templateFor=o=>tpl==='auto'?resolveOrderPrintTemplate(o,customers.find(c=>String(c.id)===String(o.customerId||o.custId||''))):tpl;
+      const items=selectedOrders.map(o=>{const template=templateFor(o),portrait=scfPrintTemplatePortrait(template,flip);return {html:scfA4OrientationHtml(scfDeliveryInvoiceHtml(template,[o],company),portrait),portrait,name:scfSlipSheetName(o)};});
+      await scfExportSlipsExcel(items,scfSlipExcelFileName(selectedOrders));
+      window.showToast('Đã xuất '+selectedOrders.length+' phiếu ra Excel.','success');
+    }catch(error){window.showToast(error?.message||'Chưa xuất được file Excel.','error');}
+    finally{setExcelBusy(false);}
+  };
   const doPrint=async()=>{
     if(sendingA4)return;
     if(!selectedOrders.length){window.showToast('Chọn ít nhất 1 đơn để in!','warn');return;}
@@ -2054,6 +2067,7 @@ function PrintByCustomerModal({orders,customers,products,company,trips=[],initia
       ),
       h(Row,null,
         h('button',{onClick:onClose},'Hủy'),
+        canExcel&&h(ScfSlipExcelButton,{busy:excelBusy,disabled:!selectedOrders.length,onClick:doExcel}),
         h('button',{className:'bp',onClick:doPrint,disabled:sendingA4||!selectedOrders.length,style:{padding:'8px 20px'}},h('i',{className:'ti ti-printer',style:{fontSize:15}}),' In '+selectedOrders.length+' phiếu')
       )
     ):h('div',null,

@@ -2920,3 +2920,8 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 /* V1028: nút nổi Hiện menu khi menu đang ẩn ở trang không có nút riêng */
 .scf-show-menu-fab{position:fixed;top:8px;right:12px;z-index:1200;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;font-size:13px;font-weight:700;color:#fff;background:#1f5f3a;border:0;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:pointer;opacity:.92}
 .scf-show-menu-fab:hover{opacity:1}
+
+/* V1031: nút Xuất Excel trong hộp in phiếu (chỉ Admin/Kế toán trên máy tính) */
+.scf-slip-excel-btn{display:inline-flex;align-items:center;gap:4px;padding:8px 16px;border-color:#1d7a45;color:#1d7a45;font-weight:600}
+.scf-slip-excel-btn:hover:not(:disabled){background:#e9f6ee}
+@media (max-width:768px){.scf-slip-excel-btn{display:none!important}}

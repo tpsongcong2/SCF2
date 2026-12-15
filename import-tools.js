@@ -626,10 +626,39 @@ function scfDeliveryInvoiceHtml(template,orders,company){
  return docs[0].replace(/(<body[^>]*>)[\s\S]*?(<\/body>)/i,(_,open,close)=>open+bodies.join('<div style="page-break-after:always"></div>')+close);
 }
 
+// V1031: xuất phiếu giao hàng ra Excel — chỉ Admin/Kế toán, chỉ trên máy tính. Công cụ (order-excel.js) chỉ tải khi bấm nút.
+function scfCanExportSlipExcel(){return !!window.__SCF_ACCESS_CONTEXT?.slipExcel&&!(window.matchMedia?.('(max-width:768px)')?.matches);}
+function scfSlipSheetName(order){return [order?.pointName||order?.customer||'Phiếu',String(order?.deliveryDate||'').slice(0,5).replace(/\//g,'-')].filter(Boolean).join(' ');}
+function scfSlipExcelFileName(orders){
+  const list=orders||[];const safe=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').replace(/[^A-Za-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'');
+  if(list.length===1)return 'Phieu-giao-hang_'+(safe(list[0].id)||'don')+'.xlsx';
+  const days=[...new Set(list.map(o=>safe(String(o.deliveryDate||'').replace(/\//g,''))).filter(Boolean))];
+  return 'Phieu-giao-hang_'+(days.length===1?days[0]:days.length?days[0]+'-'+days[days.length-1]:'')+'_'+list.length+'-phieu.xlsx';
+}
+async function scfExportSlipsExcel(items,fileName){
+  if(typeof scfLoadOptionalScript!=='function')throw Error('Chưa tải được công cụ Excel.');
+  await scfLoadOptionalScript('JSZip','https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+  await scfLoadOptionalScript('scfBuildSlipsXlsx','./order-excel.js?v=1031','Chưa tải được công cụ xuất phiếu Excel. Kiểm tra kết nối rồi thử lại.');
+  const blob=await window.scfBuildSlipsXlsx(items);
+  const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=fileName||'Phieu-giao-hang.xlsx';
+  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+}
+function ScfSlipExcelButton({busy,disabled,onClick}){
+  return h('button',{type:'button',className:'scf-slip-excel-btn',onClick,disabled:busy||disabled,title:'Xuất phiếu ra file Excel (.xlsx), mỗi phiếu một trang tính'},
+    h('i',{className:'ti ti-file-spreadsheet',style:{fontSize:15}}),busy?' Đang xuất…':' Xuất Excel');
+}
+
 function PrintTemplateModal({order, company, initialTemplate, onClose}) {
   const defaultTemplate=PRINT_TEMPLATES.some(item=>item.id===initialTemplate)?initialTemplate:'welstory';
   const [tpl, setTpl] = useState(defaultTemplate);const [flip,setFlip]=useState(false);
   useEffect(()=>{setFlip(false);},[tpl]);
+  const [excelBusy,setExcelBusy]=useState(false);const canExcel=scfCanExportSlipExcel();
+  const doExcel=async()=>{
+    if(excelBusy)return;setExcelBusy(true);
+    try{const portrait=scfPrintTemplatePortrait(tpl,flip);await scfExportSlipsExcel([{html:scfA4OrientationHtml(scfDeliveryInvoiceHtml(tpl,[order],company),portrait),portrait,name:scfSlipSheetName(order)}],scfSlipExcelFileName([order]));window.showToast?.('Đã xuất phiếu ra Excel.','success');}
+    catch(error){window.showToast?.(error?.message||'Chưa xuất được file Excel.','error');}
+    finally{setExcelBusy(false);}
+  };
   const doPrint = () => {
     const html = scfA4OrientationHtml(scfDeliveryInvoiceHtml(tpl, [order], company),scfPrintTemplatePortrait(tpl,flip));
     const w = window.open('','_blank','width='+Math.round(screen.availWidth*0.9)+',height='+Math.round(screen.availHeight*0.9)+',left='+Math.round(screen.availWidth*0.05)+',top='+Math.round(screen.availHeight*0.05)+',resizable=yes,scrollbars=yes');
@@ -656,6 +685,7 @@ function PrintTemplateModal({order, company, initialTemplate, onClose}) {
     ),
     h(Row,null,
       h('button',{onClick:onClose},'Hủy'),
+      canExcel&&h(ScfSlipExcelButton,{busy:excelBusy,onClick:doExcel}),
       h('button',{className:'bp',onClick:doPrint,style:{padding:'8px 20px'}},
         h('i',{className:'ti ti-printer',style:{fontSize:14}}),' In phiếu giao hàng'
       )

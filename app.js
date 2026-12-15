@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1029';
+const SCF_BUILD_VERSION='V1031';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -1265,7 +1265,7 @@ function App(){
   const splitLevelRank={r:1,rw:2,rwd:3};
   const activeLevel=page==='split'?((splitPanes.length?splitPanes:['delivery']).map(p=>getLvl(cu.role,p,cu.permLevels)).sort((a,b)=>(splitLevelRank[b]||0)-(splitLevelRank[a]||0))[0]||'r'):getLvl(cu.role,page,cu.permLevels);
   const readOnly=activeLevel==='r'||!!offlineInfo;
-  window.__SCF_ACCESS_CONTEXT={employeeId:String(cu.id||''),role:cu.role,page,level:activeLevel,readOnly,invoiceBackgroundProcessing:cu.role==='admin'||isAccounting,reportInvoiceUpload:(page==='invoicereport'||(page==='split'&&splitPanes.includes('invoicereport')))&&isAccounting&&canAccess(cu.role,'invoicereport',cu.permissions),splitPages:page==='split'?[...splitPanes]:[]};
+  window.__SCF_ACCESS_CONTEXT={employeeId:String(cu.id||''),role:cu.role,page,level:activeLevel,readOnly,invoiceBackgroundProcessing:cu.role==='admin'||isAccounting,slipExcel:!isPhone&&!isFaceMask&&(['admin','administrator'].includes(String(cu.role||'').toLowerCase())||isAccounting),reportInvoiceUpload:(page==='invoicereport'||(page==='split'&&splitPanes.includes('invoicereport')))&&isAccounting&&canAccess(cu.role,'invoicereport',cu.permissions),splitPages:page==='split'?[...splitPanes]:[]};
   const wips=['purchase','workreport_vp','workreport_sx'];
   const logout=async()=>{await window.scfOfflineClear?.();await serverLogout();window.scfClearSensitiveLocalData&&window.scfClearSensitiveLocalData();setSession(null);if(SCF_SERVER_AUTH_ENABLED)location.reload();};
   const saveAttendanceZones=async zones=>{
