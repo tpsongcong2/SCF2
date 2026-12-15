@@ -299,7 +299,7 @@ function scfAttachOrderQr(html,order){
     // Company information must precede the title and its QR on this template too.
     body=body.replace(fosecaTitle,'').replace('<div class="meta-row">',row(fosecaTitle)+'<div class="meta-row">');
   }else{
-    body=body.replace(/<div class="title">PHIẾU GIAO HÀNG<\/div>|<div class="title-wrap">[\s\S]*?<div class="title-vn">[\s\S]*?<\/div>\s*<\/div>/,row);
+    body=body.replace(/<div class="title">PHIẾU GIAO (?:NHẬN )?HÀNG<\/div>|<div class="title-wrap">[\s\S]*?<div class="title-vn">[\s\S]*?<\/div>\s*<\/div>/,row);
   }
   return body.replace('</style>',css+'</style>');
 }
@@ -356,17 +356,19 @@ function buildPrintHTMLBody(template, order, company) {
     return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Đơn PAC kho vận</title><style>body{font:13px Arial;padding:20px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #333;padding:7px}th{background:#fff}@media print{@page{size:A4 landscape;margin:8mm}}</style></head><body><h2>ĐƠN PAC GIAO TẠI KHO VẬN</h2><p>Mã: '+order.id+' · Ngày chuyến: '+(order.deliveryDate||'')+'</p><table><thead><tr><th>STT</th><th>Địa điểm theo đơn</th><th>Giờ giao</th><th>Sản phẩm</th><th>ĐVT</th><th>SL HĐ</th><th>SL giao</th><th>Chú ý</th></tr></thead><tbody>'+rows+'</tbody></table><p>Tổng SL HĐ: '+totalQty+'</p><p>Giao tập trung tại kho vận; các địa điểm và giờ trên từng dòng được giữ để đối chiếu.</p><p>Người giao ____________________ Người nhận ____________________</p></body></html>';
   }
 
-  if (template === 'welstory' || template === 'songcong' || template === 'thinhnga' || template === 'sevt1') {
+  // V1029: Foseca dùng mẫu Sông Công + cột Thùng đựng (Mang đi / Mang về).
+  if (template === 'welstory' || template === 'songcong' || template === 'thinhnga' || template === 'sevt1' || template === 'foseca') {
     // V891/V892: mẫu Thịnh Nga = mẫu Sông Công, đổi tên công ty, bỏ logo; địa chỉ cố định Tổ 1, Phường Bá Xuyên, Tỉnh Thái Nguyên.
     const isThinhNga = template === 'thinhnga';
     const isSevt1 = template === 'sevt1';
-    const isSongCong = template === 'songcong' || isThinhNga || isSevt1;
+    const isFoseca = template === 'foseca';
+    const isSongCong = template === 'songcong' || isThinhNga || isSevt1 || isFoseca;
     const sx = isSevt1 ? scfOrderPrintProduction(order) : null;
     const sxCells = (label,value) => `<td style="border:none;padding:3px 0;font-size:15px;white-space:nowrap">${label}</td><td style="border:none;padding:3px 0;text-align:center;font-size:15px">:</td><td style="border:none;padding:3px 0 3px 6px;font-size:16px;font-weight:700">${value||''}</td>`;
     const B = 'border:1px solid #333';
     const BC = B+';text-align:center';
     // V937/V938: SEVT1, Sông Công, Thịnh Nga – Tên hàng hẹp lại, Thực nhận rộng gấp 1,5, Kiểm tra (Đạt/Không đạt) thay bằng 1 cột Ghi chú.
-    const emCells = `<td style="${BC}"></td>`.repeat(isSongCong ? 1 : 10);
+    const emCells = `<td style="${BC}"></td>`.repeat(isFoseca ? 3 : isSongCong ? 1 : 10);
     const rows = lines.map((l,i) => `<tr style="height:42px">
       <td style="${BC};font-size:16px">${i+1}</td>
       <td style="${B};padding:2px 6px;font-size:16px">${l.productName||''}</td>
@@ -412,7 +414,7 @@ ${isSongCong?SCF_COMPACT_SLIP_CSS:''}
     ${isSongCong?'<div class="co-addr">Tổ 1, Phường Bá Xuyên, Tỉnh Thái Nguyên</div>':`<div class="co-addr">${co.address||'Tổ 1, P.Mỏ Chè, Tp Sông Công, Thái Nguyên'}</div>`}
   </div>
 </div>
-<div class="title">PHIẾU GIAO HÀNG</div>
+<div class="title">${isFoseca?'PHIẾU GIAO NHẬN HÀNG':'PHIẾU GIAO HÀNG'}</div>
 <table style="width:100%;border:none;margin-bottom:8px;border-collapse:collapse">
   <tr>
     <td style="border:none;padding:3px 0;width:210px;font-size:15px;white-space:nowrap">Tên khách hàng</td>
@@ -439,21 +441,22 @@ ${isSongCong?SCF_COMPACT_SLIP_CSS:''}
     <td style="border:none;padding:3px 0;font-size:15px;white-space:nowrap">Giờ giao</td>
     <td style="border:none;padding:3px 0;text-align:center;font-size:15px">:</td>
     <td style="border:none;padding:3px 0 3px 6px;font-size:16px;font-weight:700">${order.deliveryTime||''}</td>
-    ${isSevt1?sxCells('HSD',sx.hsd):'<td style="border:none"></td><td style="border:none"></td><td style="border:none"></td>'}
+    ${isSevt1?sxCells('HSD',sx.hsd):isFoseca?sxCells('Số PO',order.invoiceNo||''):'<td style="border:none"></td><td style="border:none"></td><td style="border:none"></td>'}
   </tr>
 </table>
 <table>
 <thead>
 <tr>
   <th class="th1" rowspan="2" style="width:3%">STT</th>
-  <th class="th1" rowspan="${isSongCong?1:2}" style="width:${isSevt1?20.75:isSongCong?25:28}%">Tên hàng</th>
-  <th rowspan="${isSongCong?1:2}" style="width:6%" class="th1">Số lượng</th>
-  <th rowspan="${isSongCong?1:2}" style="width:${isSongCong?9:6}%" class="th1">Thực nhận</th>
-  <th rowspan="${isSongCong?1:2}" style="width:3.5%" class="th1">ĐVT</th>
-  ${isSongCong ? `<th style="width:${isSevt1?12.75:8.5}%" class="th1">Ghi chú</th>` : '<th colspan="2" class="th1">Kiểm tra</th>'}
+  <th class="th1" rowspan="${isSongCong&&!isFoseca?1:2}" style="width:${isSevt1?20.75:isFoseca?22:isSongCong?25:28}%">Tên hàng</th>
+  <th rowspan="${isSongCong&&!isFoseca?1:2}" style="width:6%" class="th1">Số lượng</th>
+  <th rowspan="${isSongCong&&!isFoseca?1:2}" style="width:${isSongCong?9:6}%" class="th1">Thực nhận</th>
+  <th rowspan="${isSongCong&&!isFoseca?1:2}" style="width:3.5%" class="th1">ĐVT</th>
+  ${isFoseca ? '<th colspan="2" class="th1">Thùng đựng</th>' : ''}
+  ${isSongCong ? `<th rowspan="${isFoseca?2:1}" style="width:${isSevt1?12.75:8.5}%" class="th1">Ghi chú</th>` : '<th colspan="2" class="th1">Kiểm tra</th>'}
   ${isSongCong ? '' : '<th colspan="4" class="th1">Xuất đi</th><th colspan="4" class="th1">Thu về</th>'}
 </tr>
-${isSongCong ? '' : `<tr>
+${isFoseca ? '<tr><th style="width:6%" class="th2">Mang đi</th><th style="width:6%" class="th2">Mang về</th></tr>' : isSongCong ? '' : `<tr>
   <th style="width:3.5%" class="th2">Đạt</th>
   <th style="width:5%" class="th2">Không đạt</th>
   ${isSongCong ? '' : '<th style="width:5%" class="th2">T.trắng</th><th style="width:5%" class="th2">T.xanh</th><th style="width:3.5%" class="th2">Rổ</th><th style="width:4%" class="th2">INOX</th><th style="width:5%" class="th2">T.trắng</th><th style="width:5%" class="th2">T.xanh</th><th style="width:3.5%" class="th2">Rổ</th><th style="width:4%" class="th2">INOX</th>'}
@@ -465,7 +468,7 @@ ${isSongCong ? '' : `<tr>
   <td colspan="2" class="tfoot-row" style="text-align:right;border:1px solid #333;padding:4px 6px;font-size:16px;font-weight:700">Tổng</td>
   <td style="text-align:center;border:1px solid #333;padding:4px;font-size:18px;font-weight:700">${totalQty.toLocaleString('vi-VN')}</td>
   <td style="border:1px solid #333"></td>
-  <td colspan="${isSongCong ? 2 : 11}" style="border:1px solid #333"></td>
+  <td colspan="${isFoseca ? 4 : isSongCong ? 2 : 11}" style="border:1px solid #333"></td>
 </tr>
 </tfoot>
 </table>
@@ -476,78 +479,6 @@ ${isSongCong ? '' : `<tr>
 <\/div><\/body><\/html>`;
   }
 
-  if (template === 'foseca') {
-    const rows = lines.map((l,i) => `
-      <tr>
-        <td style="text-align:center">${i+1}</td>
-        <td style="text-align:center">${l.productId||''}</td>
-        <td>${l.productName||''}</td>
-        <td style="text-align:center">${l.unit||'KG'}</td>
-        <td style="text-align:center">${scfOrderPrintInvoiceQty(l).toLocaleString('vi-VN',{minimumFractionDigits:2})}</td>
-        <td></td>
-        <td style="text-align:center">${order.deliveryTime||''}</td>
-      </tr>`).join('');
-    return `<!DOCTYPE html><html><head><meta charset="UTF-8">
-    <title>Phiếu giao nhận hàng</title>
-    <style>
-      body{font-family:Arial,sans-serif;font-size:12px;margin:20px}
-      h2{text-align:center;font-size:15px;margin:10px 0}
-      .header-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
-      .header-left,.header-right{font-size:11px}
-      .meta-row{display:flex;gap:20px;margin:4px 0;font-size:11px}
-      table{width:100%;border-collapse:collapse;margin-top:10px}
-      th,td{border:1px solid #000;padding:4px 6px;font-size:11px}
-      th{background:#fff;text-align:center}
-      .total-row td{font-weight:bold}
-      .sign-row{display:flex;justify-content:space-between;margin-top:40px;text-align:center}
-      *{box-sizing:border-box}
-      @media print{body{margin:0}.print-sheet{width:100%;min-height:297mm;padding:15mm}@page{size:210mm 297mm;margin:0}}
-    <\/style><\/head><body><div class="print-sheet">
-    <h2>PHIẾU GIAO NHẬN HÀNG</h2>
-    <div class="header-grid">
-      <div class="header-left">
-        <div><b>Bên giao :</b> ${co.name||'CÔNG TY TNHH THỰC PHẨM SÔNG CÔNG'}</div>
-        <div><b>Địa chỉ &nbsp;:</b> ${co.address||'Tổ 1 - Phường Mỏ Chè - Thành phố Sông Công - Thái Nguyên'}</div>
-      </div>
-      <div class="header-right">
-        <div><b>Bên nhận :</b> ${printCustomer||'Công ty TNHH Foseca Việt Nam'}</div>
-        <div><b>Trụ sở &nbsp;&nbsp;:</b> ${order.address||''}</div>
-        <div><b>Ngày &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;:</b> <b>${order.deliveryDate||''}</b></div>
-      </div>
-    </div>
-    <div class="meta-row">
-      <span><b>Số PO:</b> ${order.invoiceNo||''}</span>
-      <span><b>Giao tại Bếp:</b> ${order.pointName||''}</span>
-      <span><b>CODE:</b> TPSONGCONG</span>
-    </div>
-    <table>
-      <thead>
-        <tr>
-          <th style="width:35px">Stt</th>
-          <th style="width:80px">Mã hàng</th>
-          <th>Tên hàng</th>
-          <th style="width:45px">Đvt</th>
-          <th style="width:80px">Số lượng</th>
-          <th style="width:90px">Số lượng thực nhận</th>
-          <th style="width:70px">Ghi chú</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${rows}
-        <tr class="total-row">
-          <td colspan="4" style="text-align:right">Tổng:</td>
-          <td style="text-align:center">${totalQty.toLocaleString('vi-VN',{minimumFractionDigits:2})}</td>
-          <td></td><td></td>
-        </tr>
-      </tbody>
-    </table>
-    <div class="sign-row">
-      <div style="width:180px"><div>Người nhận hàng</div><div style="font-size:10px;color:#555">(Ký, ghi rõ họ tên)</div></div>
-      <div style="width:180px"><div>Người lập</div><div style="font-size:10px;color:#555">(Ký, ghi rõ họ tên)</div></div>
-      <div style="width:180px"><div>Người giao hàng</div><div style="font-size:10px;color:#555">(Ký, ghi rõ họ tên)</div></div>
-    </div>
-    <\/div><\/body><\/html>`;
-  }
   if (template === 'youngsun' || template === 'youngsun_dbg' || template === 'youngsun_trina') {
     const pointText=normalizeYougsunText([order.pointName,order.address].filter(Boolean).join(' '));
     const isTrina=pointText.includes('TRINA');
