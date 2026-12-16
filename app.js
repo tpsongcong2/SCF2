@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1033';
+const SCF_BUILD_VERSION='V1034';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -425,6 +425,14 @@ function scfAgoText(iso,nowMs=Date.now()){
   const hrs=Math.floor(m/60);if(hrs<24)return hrs+' giờ'+(m%60?' '+(m%60)+' phút':'');
   const d=Math.floor(hrs/24);return d+' ngày'+(hrs%24&&d<7?' '+(hrs%24)+' giờ':'');
 }
+// V1034: máy chạy bản app cũ hơn bản đang dùng → nhãn đỏ "Bản cũ" (máy chủ gửi appBuild của từng máy).
+function scfBuildNumber(build){const m=String(build||'').match(/^V(\d+)$/);return m?Number(m[1]):0;}
+function ScfBuildBadge({build}){
+  const mine=scfBuildNumber(typeof SCF_BUILD_VERSION==='string'?SCF_BUILD_VERSION:''),theirs=scfBuildNumber(build);
+  if(!theirs)return h('span',{className:'scf-build-badge unknown',title:'Máy này chưa gửi phiên bản app (chưa dùng lại app từ khi máy chủ bắt đầu ghi, hoặc là app FACE MASK)'},'chưa rõ bản');
+  return theirs<mine?h('span',{className:'scf-build-badge old',title:'Máy đang chạy '+build+', bản mới nhất '+SCF_BUILD_VERSION+' — cần cập nhật'},'Bản cũ '+build):h('span',{className:'scf-build-badge ok',title:'Đang chạy bản mới nhất'},build);
+}
+const scfStripBuildLabel=label=>String(label||'').replace(/ · App V\d+$/,'');
 function scfSessionWhen(value){const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleString('vi-VN',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'}):'—';}
 function scfStaffSessionStatus(person,nowMs=Date.now()){
   if(person.online)return{kind:'online',text:'Đang online'};
@@ -475,7 +483,7 @@ function ScfAdminSessionsModal({onClose}){
     sessions===null?h('p',{role:'status'},'Đang tải danh sách máy…'):
     h('div',{className:'scf-session-list'},sessions.map((item,index)=>h('div',{key:index,className:'scf-session-item'+(item.current?' current':'')},
       h('i',{className:'ti '+(item.deviceType==='mobile'?'ti-device-mobile':'ti-device-desktop'),'aria-hidden':true}),
-      h('div',null,h('b',null,(item.deviceLabel||'Thiết bị')+(item.current?' · Máy đang dùng':'')),h('small',null,'Đăng nhập '+scfSessionWhen(item.acquiredAt)+' · Hoạt động '+scfSessionWhen(item.lastSeenAt)+(item.ipAddress?' · IP '+item.ipAddress:'')+' · Mã …'+item.deviceHint)))),
+      h('div',null,h('b',null,(scfStripBuildLabel(item.deviceLabel)||'Thiết bị')+(item.current?' · Máy đang dùng':''),' ',h(ScfBuildBadge,{build:item.appBuild})),h('small',null,'Đăng nhập '+scfSessionWhen(item.acquiredAt)+' · Hoạt động '+scfSessionWhen(item.lastSeenAt)+(item.ipAddress?' · IP '+item.ipAddress:'')+' · Mã …'+item.deviceHint)))),
       !sessions.length&&h('p',null,'Không có máy nào khác.')),
     done&&h('p',{role:'status',style:{color:'#0F6E56',fontWeight:700}},done),
     error&&h('p',{role:'alert',style:{color:'#A32D2D'}},error),
@@ -498,7 +506,7 @@ function ScfAdminSessionsModal({onClose}){
         h('td',null,h('span',{className:'scf-staff-status '+person.status.kind},person.status.text)),
         h('td',null,person.devices.length?person.devices.map((d,index)=>h('div',{key:index,className:'scf-staff-device'+(d.online?' online':'')},
           h('i',{className:'ti '+(d.deviceType==='mobile'?'ti-device-mobile':'ti-device-desktop'),'aria-hidden':true}),
-          ' '+(d.deviceLabel||'Thiết bị')+(d.current?' (máy này)':'')+' · '+(d.online?'đang dùng, ':'')+'hoạt động '+(scfAgoText(d.lastSeenAt,nowMs)||'—')+(scfAgoText(d.lastSeenAt,nowMs)&&scfAgoText(d.lastSeenAt,nowMs)!=='vừa xong'?' trước':'')+(d.ipAddress?' · IP '+d.ipAddress:''))):h('small',null,'—')),
+          ' '+(scfStripBuildLabel(d.deviceLabel)||'Thiết bị')+(d.current?' (máy này)':''),' ',h(ScfBuildBadge,{build:d.appBuild}),' · '+(d.online?'đang dùng, ':'')+'hoạt động '+(scfAgoText(d.lastSeenAt,nowMs)||'—')+(scfAgoText(d.lastSeenAt,nowMs)&&scfAgoText(d.lastSeenAt,nowMs)!=='vừa xong'?' trước':'')+(d.ipAddress?' · IP '+d.ipAddress:''))):h('small',null,'—')),
         h('td',null,person.devices.length>0&&!person.devices.some(d=>d.current)&&h('button',{type:'button',className:'bi scf-staff-logout','data-scf-action':'write',disabled:!!kicking,'aria-label':'Đăng xuất '+person.name+' trên tất cả các máy',title:'Đăng xuất nhân viên này trên tất cả các máy',onClick:()=>logoutStaff(person)},h('i',{className:'ti ti-logout'}),kicking===person.employeeId?' Đang đăng xuất…':' Đăng xuất')))),
         !rows.length&&h('tr',null,h('td',{colSpan:5},'Không có nhân viên phù hợp.'))))),
     h(Row,null,h('button',{type:'button',onClick:onClose},'Đóng')));

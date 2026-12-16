@@ -2925,3 +2925,9 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .scf-slip-excel-btn{display:inline-flex;align-items:center;gap:4px;padding:8px 16px;border-color:#1d7a45;color:#1d7a45;font-weight:600}
 .scf-slip-excel-btn:hover:not(:disabled){background:#e9f6ee}
 @media (max-width:768px){.scf-slip-excel-btn{display:none!important}}
+
+/* V1034: phiên bản app của từng máy trong "Máy đăng nhập" */
+.scf-build-badge{display:inline-block;padding:0 6px;border-radius:999px;font-size:11px;font-weight:700;line-height:17px;white-space:nowrap;vertical-align:middle}
+.scf-build-badge.ok{background:#e3f4ea;color:#1d7a45}
+.scf-build-badge.old{background:#fde5e3;color:#b42318}
+.scf-build-badge.unknown{background:#eef0f2;color:#667085;font-weight:600}
