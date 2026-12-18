@@ -129,7 +129,7 @@ const PRINT_TEMPLATES = [
   {id:'thinhnga',       name:'Thịnh Nga — Phiếu giao hàng'},
   {id:'sevt1',          name:'BASAO (SEVT1) — Phiếu giao hàng'},
   {id:'foseca',         name:'Foseca — Phiếu giao nhận hàng'},
-  {id:'youngsun',       name:'YOUGSUN — 送货确认单'},
+  {id:'youngsun',       name:'YOUNGSUN — 送货确认单'},
 ];
 
 function normalizeOrderPrintTemplateText(value){
@@ -195,7 +195,10 @@ function resolveOrderPrintTemplate(order,customer){
   // V940: mẫu SEVT1 (có Ngày SX, Giờ SX, HSD) là mặc định của khách hàng BASAO, mọi địa điểm (trước đây theo địa điểm SEVT1).
   if(customerText.includes('BASAO'))return 'sevt1';
   if(['WELSTORY','WELSTRORY','WELTORY'].some(name=>allText.includes(name))||/(^| )WEL( |$)/.test(allText))return 'welstory';
-  if(['YOUNGSUN','YOUGSUN','YOUSUNG','YOUNG SUN','YOUG SUN'].some(name=>allText.includes(name)))return 'youngsun';
+  // Mẫu YOUGSUN theo KHÁCH HÀNG của đơn. Địa điểm tên YOUSUNG nhưng khách là khách khác (vd OLIVE) thì không dùng mẫu YOUGSUN (mặc định Sông Công).
+  // Chỉ khi đơn không có khách hàng mới xét theo địa điểm.
+  const youngsunText=customerText||allText;
+  if(['YOUNGSUN','YOUGSUN','YOUSUNG','YOUNG SUN','YOUG SUN'].some(name=>youngsunText.includes(name)))return 'youngsun';
   // V891: đơn của khách hàng Thịnh Nga (theo khách hàng tại thời điểm bán) mặc định in mẫu Thịnh Nga.
   if(customerText.includes('THINH NGA'))return 'thinhnga';
   if(allText.includes('FOSECA'))return 'foseca';
@@ -526,7 +529,7 @@ ${isFoseca ? '<tr><th style="width:6%" class="th2">Mang đi</th><th style="width
     const totalQ = lines.reduce((s,l)=>s+scfOrderPrintInvoiceQty(l),0);
 
     return `<!DOCTYPE html><html><head><meta charset="utf-8">
-<title>送货确认单 - YOUGSUN</title>
+<title>送货确认单 - YOUNGSUN</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;padding:14px 18px;font-family:'Arial',sans-serif;font-size:13px;color:#111}
@@ -681,7 +684,7 @@ function PrintTemplateModal({order, company, initialTemplate, onClose}) {
       h('div',null,'📦 ',(order.lines||[]).filter(l=>l.productName&&scfOrderPrintInvoiceQty(l)!==0).length,' mặt hàng — KH: ',order.customer||'—')
     ),
     tpl==='youngsun'&&h('div',{style:{fontSize:12,color:'var(--tx2)',margin:'-2px 0 10px'}},
-      'YOUGSUN tự lấy bếp từ địa điểm giao và xác định ca: 02:00 Sáng · 07:00 Trưa · 13:00 Chiều · 19:00 Đêm.'
+      'YOUNGSUN tự lấy bếp từ địa điểm giao và xác định ca: 02:00 Sáng · 07:00 Trưa · 13:00 Chiều · 19:00 Đêm.'
     ),
     h(Row,null,
       h('button',{onClick:onClose},'Hủy'),
