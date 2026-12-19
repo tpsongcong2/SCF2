@@ -2063,15 +2063,18 @@ function PrintByCustomerModal({orders,customers,products,company,trips=[],initia
       })();
       return;
     }
-    let blocked=false;
-    tplGroups.forEach((items,index)=>{
-      const win=window.open('','_blank');
-      if(!win){blocked=true;return;}
-      win.document.write(index===0?printHtml:htmlForOrders(items));
-      win.document.close();
-      setTimeout(function(){win.print();},500);
-    });
-    if(blocked)window.showToast('Trình duyệt chặn bớt cửa sổ in. Hãy cho phép mở cửa sổ rồi in lại các mẫu còn thiếu.','warn');
+    // V1040: chỉ mở MỘT cửa sổ in (trình duyệt hay chặn cửa sổ thứ hai). Các mẫu in lần lượt trong cùng cửa sổ:
+    // khổ dọc trước, khổ ngang sau; mỗi lượt hiện một hộp thoại in, xong lượt này tự sang lượt kế tiếp.
+    const orderedGroups=[...tplGroups].sort((a,b)=>Number(scfPrintTemplatePortrait(templateForOrder(b[0]),flip))-Number(scfPrintTemplatePortrait(templateForOrder(a[0]),flip)));
+    const pages=orderedGroups.map(items=>htmlForOrders(items));
+    const win=window.open('','_blank');
+    if(!win){window.showToast('Hãy cho phép mở cửa sổ để in phiếu (bấm biểu tượng chặn trên thanh địa chỉ → Luôn cho phép).','warn');return;}
+    const runner='<script>setTimeout(function(){window.print();var q=window.__scfPrintQueue||[];if(q.length){var n=q.shift();document.open();document.write(n);document.close();}},600);<\/script>';
+    const withRunner=html=>/<\/body>/i.test(html)?html.replace(/<\/body>/i,()=>runner+'</body>'):html+runner;
+    win.__scfPrintQueue=pages.slice(1).map(withRunner);
+    win.document.write(withRunner(pages[0]));
+    win.document.close();
+    if(pages.length>1)window.showToast('In '+selectedOrders.length+' đơn theo '+pages.length+' lượt (khổ dọc trước, khổ ngang sau). Xong hộp thoại in này sẽ hiện hộp thoại của lượt kế tiếp.','success');
   };
 
   return h(Modal,{title:tripOnlyId?'In phiếu giao hàng trong chuyến':'In phiếu giao hàng theo khách hàng',lg:true,onClose},
