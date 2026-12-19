@@ -617,7 +617,8 @@ const SCF_PORTRAIT_PRINT_TEMPLATES=['songcong','thinhnga','sevt1'];
 function scfPrintTemplatePortrait(template,flip=false){return SCF_PORTRAIT_PRINT_TEMPLATES.includes(template)!==!!flip;}
 function ScfPrintOrientationToggle({template,checked,onChange}){
   const label=template==='auto'?'Đảo khổ giấy (mặc định: Sông Công, Thịnh Nga, BASAO khổ dọc; mẫu khác khổ ngang)':SCF_PORTRAIT_PRINT_TEMPLATES.includes(template)?'In khổ ngang (bỏ tích: khổ dọc)':'In khổ dọc (bỏ tích: khổ ngang)';
-  return h('label',{style:{display:'flex',gap:8,alignItems:'center',padding:'10px 0'}},h('input',{type:'checkbox','aria-label':label,checked,onChange:e=>onChange(e.target.checked),style:{width:'auto'}}),label);
+  // V1039: ô tích to gấp đôi; chỉ bấm trực tiếp vào ô vuông mới đổi (bấm vào chữ không đổi) để tránh tích nhầm.
+  return h('div',{style:{display:'flex',gap:10,alignItems:'center',padding:'10px 0'}},h('input',{type:'checkbox','aria-label':label,checked,onChange:e=>onChange(e.target.checked),style:{width:26,height:26,minWidth:26,flex:'none',margin:0,padding:0,cursor:'pointer'}}),h('span',null,label));
 }
 function scfA4OrientationHtml(html,portrait=false){return html.replace(/<head>/i,'<head><meta name="scf-page-orientation" content="'+(portrait?'portrait':'landscape')+'">').replace('</head>','<style>@media print{@page{size:A4 '+(portrait?'portrait':'landscape')+';margin:0}.print-sheet{box-sizing:border-box;width:100%;min-height:0}}</style></head>');}
 // One document builder for accounting, trip and driver invoices.
