@@ -313,6 +313,15 @@ function manualTripText(trip){
   if(!trip)return 'Chưa có chuyến phù hợp';
   return [trip.shiftName||'Chưa có ca',trip.driverName||'Chưa có lái xe'].join(' · ');
 }
+// V1041: lịch sử đơn lưu mã chuyến (vd CHA20261217_CA03); khi hiển thị đổi thành "ngày · ca giao" cho người dùng dễ hiểu (cả lịch sử cũ).
+function scfHistoryTripText(text,tripById){
+  const value=String(text??'');
+  if(!tripById||!value)return value;
+  return value.replace(/[A-Za-z0-9][A-Za-z0-9_-]{5,}/g,token=>{
+    const trip=tripById.get(token);
+    return trip?[trip.deliveryDate,trip.shiftName||'Chưa có ca'].filter(Boolean).join(' · '):token;
+  });
+}
 const DELIVERY_TRIP_INDEX_CACHE=new WeakMap();
 function deliveryTripIndex(trips){
   if(DELIVERY_TRIP_INDEX_CACHE.has(trips))return DELIVERY_TRIP_INDEX_CACHE.get(trips);
@@ -5571,7 +5580,7 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
       h('div',{className:'order-history-list'},
         deliveryOrderHistoryItems(historyView).length?deliveryOrderHistoryItems(historyView).slice().reverse().map(item=>h('div',{key:item.id,className:'order-history-item'},
           h('div',{className:'order-history-marker'},h('i',{className:'ti ti-history'})),
-          h('div',{className:'order-history-body'},h('b',null,item.action||'Cập nhật đơn hàng'),h('div',{className:'order-history-meta'},(item.at||'')+' · '+(item.by||'Hệ thống')),(item.changes||[]).map((change,index)=>h('div',{key:index,className:'order-history-change'},change)))
+          h('div',{className:'order-history-body'},h('b',null,item.action||'Cập nhật đơn hàng'),h('div',{className:'order-history-meta'},(item.at||'')+' · '+(item.by||'Hệ thống')),(item.changes||[]).map((change,index)=>h('div',{key:index,className:'order-history-change'},scfHistoryTripText(change,tripById))))
         )):h('div',{className:'empty-st',style:{padding:35}},'Đơn hàng cũ chưa có lịch sử được lưu.'),
         h(Row,null,h('button',{className:'bp',onClick:()=>setHistoryView(null)},'Đóng'))
       )

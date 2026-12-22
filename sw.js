@@ -1,4 +1,4 @@
-const CACHE = 'scf-v1040';
+const CACHE = 'scf-v1042';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,7 @@ const ASSETS = [
   './vendor/supabase.min.js?v=358',
   './vendor/react.production.min.js?v=358',
   './vendor/react-dom.production.min.js?v=358',
-  './styles.css?v=1040',
+  './styles.css?v=1041',
   './runtime.js?v=910',
   './storage.js?v=1032',
   './android-print.js?v=1008',
@@ -18,7 +18,7 @@ const ASSETS = [
   './attendance-today.js?v=923',
   './work-schedule.js?v=923',
   './attendance-closing.js?v=925',
-  './work-rules.js?v=916',
+  './work-rules.js?v=1042',
   './helpers.js?v=927',
   './warehouse-orders.js?v=903',
   './defaults.js?v=1013',
@@ -49,12 +49,12 @@ const ASSETS = [
   './quotations.js',
   './finance.js?v=1015',
   './accounting-mobile.js?v=998',
-  './delivery-orders.js?v=1040',
+  './delivery-orders.js?v=1041',
   './delivery-fast-entry.js?v=751',
   './delivery-catalog-edit.js?v=733',
   './qrcode.min.js?v=357',
-  './import-tools.js?v=1040',
-  './trips.js?v=1020',
+  './import-tools.js?v=1041',
+  './trips.js?v=1042',
   './order-labels.js?v=860',
   './accounting-print.js?v=860',
   './driver-production-link.js?v=969',
@@ -75,7 +75,7 @@ const ASSETS = [
   './permissions.js?v=984',
   './split-view.js?v=1033',
   './permission-settings.js?v=1013',
-  './app.js?v=1040',
+  './app.js?v=1042',
   './bootstrap.js?v=645',
   './manifest.json',
   './icon-192.png',
@@ -88,7 +88,7 @@ const ASSETS = [
 // thật sự cần tới; tránh tải lặp toàn bộ ứng dụng và ba bản font ngay lần mở đầu.
 const PRECACHE_ASSETS = [
   './index.html',
-  './styles.css?v=1040',
+  './styles.css?v=1041',
   './vendor/tabler-icons.min.css?v=394'
 ];
 

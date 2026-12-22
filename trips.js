@@ -728,7 +728,8 @@ function scfDriverActualPayRuleMatch(rule,driverName,shiftName,row){
  if(mode==='shift_points'){
   if(!text||shift!==text)return false;
   const need=scfDriverActualPayPointTokens(rule?.pointsText),have=(Array.isArray(row?.points)?row.points:[]).map(scfDriverPayNorm);
-  return need.length>0&&need.every(token=>have.some(point=>(' '+point+' ').includes(' '+token+' ')||point.includes(token)));
+  // V1042: không nhập địa điểm thì chỉ cần đúng tên ca.
+  return need.every(token=>have.some(point=>(' '+point+' ').includes(' '+token+' ')||point.includes(token)));
  }
  if(mode==='vp')return /^(VP|VINH PHUC)( |$)/.test(shift);
  if(mode==='equals')return !!text&&shift===text;
@@ -757,7 +758,7 @@ function scfDriverActualPayRows(rows,driverName,rules){
 function scfDriverActualPayRuleText(rule){
  const money=value=>Number(value||0).toLocaleString('vi-VN')+' đ';
  const who=rule?.driver?String(rule.driver):'Mọi lái xe';
- const where=rule?.shiftMode==='shift_points'?'chuyến ca '+rule.shiftText+' có đủ địa điểm '+String(rule.pointsText||'').split(/[+,;]/).map(x=>x.trim()).filter(Boolean).join(' + '):rule?.shiftMode==='vp'?'chuyến Vĩnh Phúc (VP…)':rule?.shiftMode==='equals'?'chuyến ca '+rule.shiftText:rule?.shiftMode==='any'?'chuyến có ca chứa '+String(rule.shiftText||'').split(/\s+/).filter(Boolean).join(' hoặc '):'mọi chuyến';
+ const where=rule?.shiftMode==='shift_points'?'chuyến ca '+rule.shiftText+(String(rule.pointsText||'').split(/[+,;]/).map(x=>x.trim()).filter(Boolean).length?' có đủ địa điểm '+String(rule.pointsText||'').split(/[+,;]/).map(x=>x.trim()).filter(Boolean).join(' + '):''):rule?.shiftMode==='vp'?'chuyến Vĩnh Phúc (VP…)':rule?.shiftMode==='equals'?'chuyến ca '+rule.shiftText:rule?.shiftMode==='any'?'chuyến có ca chứa '+String(rule.shiftText||'').split(/\s+/).filter(Boolean).join(' hoặc '):'mọi chuyến';
  return rule?.kind==='day'?who+' – '+where+': tính theo ngày công, 1 công = '+money(rule.monthAmount)+' / '+(Number(rule.days)||0)+' = '+money(scfDriverActualPayRuleDayAmount(rule))+' (mỗi ngày có chuyến = 1 công, ghi ở chuyến đầu tiên trong ngày)':who+' – '+where+': '+money(rule?.amount)+'/chuyến';
 }
 // V881: kho quy tắc chấm công (chỉ Admin). Máy chủ chưa có kho này thì dùng mặc định và không cho lưu.

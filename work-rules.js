@@ -27,7 +27,6 @@ function scfWorkRuleIssues(rules){
   (rules||[]).forEach((rule,index)=>{
     const label='Quy tắc '+(index+1)+': ';
     if(['equals','any','shift_points'].includes(rule.shiftMode)&&!String(rule.shiftText||'').trim())issues.push(label+'nhập tên ca.');
-    if(rule.shiftMode==='shift_points'&&!scfDriverActualPayPointTokens(rule.pointsText).length)issues.push(label+'nhập địa điểm (VD: SC2+DBG+HKD Hường).');
     if(rule.kind==='day'){if(!(Number(rule.monthAmount)>0))issues.push(label+'nhập lương tháng.');if(!(Number(rule.days)>0))issues.push(label+'nhập số ngày công chuẩn.');if(!String(rule.driver||'').trim())issues.push(label+'quy tắc theo ngày công cần tên lái xe.');}
     else if(!(Number(rule.amount)>=0)||String(rule.amount??'')==='')issues.push(label+'nhập số tiền mỗi chuyến.');
   });
