@@ -62,7 +62,7 @@ function xlsxImport(file,cb){
   };
   r.readAsBinaryString(file);
 }
-function ExportBtn({onClick}){return h('button',{onClick,style:{fontSize:12,padding:'6px 12px'}},h('i',{className:'ti ti-file-spreadsheet',style:{fontSize:14}}),'Xuất Excel');}
+function ExportBtn({onClick,busy=false,label=''}){return h('button',{onClick,disabled:!!busy,'aria-busy':busy?'true':undefined,style:{fontSize:12,padding:'6px 12px',cursor:busy?'progress':undefined}},h('i',{className:busy?'ti ti-loader-2':'ti ti-file-spreadsheet',style:{fontSize:14}}),busy?(' '+(label||'Đang xuất…')):'Xuất Excel');}
 function ImportBtn({onFile}){
   const ref=useRef();
   return h('span',null,

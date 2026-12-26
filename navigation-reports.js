@@ -2529,7 +2529,7 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
   const [productId,setProductId]=useState('');
   const [driverName,setDriverName]=useState('');
   const [debtDifferenceProductKey,setDebtDifferenceProductKey]=useState('');
-  const debtExportBusy=useRef(false);
+  const debtExportBusy=useRef(false);const[debtExporting,setDebtExporting]=useState('');
   const canCorrectQuantities=typeof setOrders==='function'&&scfCanCorrectDebtQuantities(currentUser);
   const canCorrectDelivered=canCorrectQuantities&&scfCanCorrectDebtDelivered(currentUser);
   useEffect(()=>{
@@ -2646,21 +2646,33 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
     lines.map(({line,index},i)=>h('div',{key:line.id||index},lines.length>1&&h('small',null,'Dòng '+(i+1)+' '),h(TripDeliveredQtyConfirm,{line,field,style:{width:80},onCommit:value=>setOrders(previous=>scfCorrectDebtQuantity(previous,currentUser,order.warehouseOrderId||order.id,line.id,index,field,value))})))
   );
   const exportExcel=async()=>{
-    if(!window.XLSX){window.showToast('Công cụ Excel chưa tải xong. Vui lòng thử lại.','warn');return;}
-    if(debtExportBusy.current)return;
-    debtExportBusy.current=true;
+    if(debtExportBusy.current){window.showToast('Đang xuất Excel, vui lòng chờ…','info');return;}
+    debtExportBusy.current=true;setDebtExporting('Đang chuẩn bị…');
     try{
+    // V1046: tự tải công cụ Excel nếu chưa có (trước đây chỉ báo "chưa tải xong").
+    if(!window.XLSX&&typeof scfLoadOptionalScript==='function')await scfLoadOptionalScript('XLSX','https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js','Chưa tải được công cụ Excel. Kiểm tra kết nối rồi thử lại.');
+    if(!window.XLSX)throw Error('Chưa tải được công cụ Excel. Kiểm tra kết nối rồi thử lại.');
     const exportActor=debtExportUser.current;
     const invoiceLinks=new Map();
     const imageUrls=[...new Set(filtered.map(order=>String(order.invoiceImage||'').trim()).filter(Boolean))];
-    for(let offset=0;offset<imageUrls.length;offset+=8){
-      await Promise.all(imageUrls.slice(offset,offset+8).map(async url=>{
-        const path=storagePhotoPathFromUrl(url);
-        const freshUrl=path?await withRemoteTimeout(createPrivatePhotoUrl(path),15000):url;
-        if(!/^https?:\/\//i.test(freshUrl||''))throw Error('Có ảnh hóa đơn chưa lưu lên máy chủ. Hãy lưu ảnh rồi xuất lại.');
-        invoiceLinks.set(url,freshUrl);
-      }));
+    // V1046: tạo link ảnh theo lô 100 ảnh/lượt (trước: 1 ảnh/lượt → 861 ảnh mất vài phút và 1 lượt chậm làm hỏng cả file).
+    // Ảnh nào không tạo được link thì để trống ô ảnh, vẫn xuất file và báo số ảnh lỗi.
+    const pathOf=new Map();imageUrls.forEach(url=>{const path=storagePhotoPathFromUrl(url);if(path)pathOf.set(url,path);else if(/^https?:\/\//i.test(url))invoiceLinks.set(url,url);});
+    const paths=[...new Set(pathOf.values())],signed=new Map();let imageErrors=0;
+    const signOne=async path=>{try{const u=await withRemoteTimeout(createPrivatePhotoUrl(path),20000);if(u)signed.set(path,u);}catch{}};
+    for(let offset=0;offset<paths.length;offset+=100){
+      setDebtExporting('Đang tạo link ảnh '+Math.min(offset+100,paths.length)+'/'+paths.length+'…');
+      const chunk=paths.slice(offset,offset+100);
+      try{
+        const{data,error}=await withRemoteTimeout(sb.storage.from(SUPA_PHOTO_BUCKET).createSignedUrls(chunk,SUPA_PHOTO_SIGNED_URL_TTL),30000);
+        if(error)throw error;
+        (data||[]).forEach(item=>{if(item?.signedUrl&&item?.path)signed.set(item.path,item.signedUrl);});
+      }catch(error){console.warn('Tạo link ảnh theo lô lỗi, thử từng ảnh:',error?.message||error);}
+      const left=chunk.filter(path=>!signed.has(path));
+      for(let i=0;i<left.length;i+=8)await Promise.all(left.slice(i,i+8).map(signOne));
     }
+    pathOf.forEach((path,url)=>{const u=signed.get(path);if(u)invoiceLinks.set(url,u);else imageErrors++;});
+    setDebtExporting('Đang tạo file Excel…');
     const showQuoteColumn=canViewDebtQuoteColumn(exportActor);
     const productAmountColumn=showQuoteColumn?'F':'E',orderAmountColumn=showQuoteColumn?'H':'G',imageColumn=showQuoteColumn?'J':'H';
     const customerLabel=customerOptions.find(item=>item.id===customerId)?.label||(customerId?'WELSTORY':'Tất cả khách hàng');
@@ -2776,8 +2788,9 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
     const fileDate=value=>{const key=scfDebtDateKey(value);return key?key.split('-').reverse().join('-'):'Khong_gioi_han';};
     if(String(debtExportUser.current?.id||'')!==String(exportActor?.id||'')||canViewDebtQuoteColumn(debtExportUser.current)!==showQuoteColumn)throw Error('Quyền xuất báo giá đã thay đổi. Hãy xuất lại báo cáo.');
     XLSX.writeFile(wb,'Cong_no_'+fileCustomer+'_tu_'+fileDate(fileFrom)+'_den_'+fileDate(fileTo)+'.xlsx');
-    }catch(error){window.showToast(error?.message||'Chưa xuất được Excel. Vui lòng thử lại.','error');}
-    finally{debtExportBusy.current=false;}
+    window.showToast(imageErrors?'Đã xuất Excel. '+imageErrors+' ảnh hóa đơn chưa tạo được link (ô ảnh để trống) — có thể xuất lại sau.':'Đã xuất Excel công nợ.',imageErrors?'warn':'success');
+    }catch(error){console.error('Xuất Excel công nợ lỗi:',error);window.showToast(error?.message==='Supabase timeout'?'Máy chủ phản hồi chậm, chưa xuất được Excel. Vui lòng thử lại.':(error?.message||'Chưa xuất được Excel. Vui lòng thử lại.'),'error');}
+    finally{debtExportBusy.current=false;setDebtExporting('');}
   };
   const debtHeaderFilter=label=>{
     const select=(value,setValue,options,all)=>h('select',{'aria-label':'Giá trị lọc '+label,value,onChange:e=>setValue(e.target.value)},h('option',{value:''},all),options.map(([value,text])=>h('option',{key:value,value},text)));
@@ -2793,7 +2806,7 @@ function SalesDebtReportTab({orders,setOrders,customers,products,quotes=[],trips
   return h('div',null,
     h('div',{className:'ptitle',style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10}},
       h('span',null,h('i',{className:'ti ti-report-money'}),'Báo cáo công nợ'),
-      h(ExportBtn,{onClick:exportExcel})
+      h(ExportBtn,{onClick:exportExcel,busy:!!debtExporting,label:debtExporting})
     ),
     h('div',{className:'card',style:{marginBottom:14}},
       canShowInlineInvoices&&h('div',{className:'debt-invoice-display-controls'},

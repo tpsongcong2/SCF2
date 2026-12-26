@@ -433,6 +433,27 @@ function scfOrderProductionResolution(order,plannedShift,trips=window.__SCF_TRIP
   const baseDate=trip?.deliveryDate|| (plannedShift?addDaysVN(order.deliveryDate,plannedShift.tripDateOffset||0):'');
   return {...resolved,trip,deliveryShift,baseDate};
 }
+// V1043: "Làm sớm" — đơn của ca giao tạo trước mốc giờ ngày giao (vd 07:00) xếp vào ca SX sớm (vd Ca đêm muộn),
+// trừ sản phẩm loại trừ (vd bánh cuốn) vẫn ở ca chuẩn. Đến giờ chuyển (vd 08:00) máy chủ trả đơn về ca chuẩn (chọn tay).
+function scfProductionEarlyAt(date,time){
+  const d=String(date||'').trim(),t=String(time||'').trim().match(/^(\d{1,2}):(\d{2})/);if(!t)return NaN;
+  let m=d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/),y,mo,day;
+  if(m){day=+m[1];mo=+m[2];y=+m[3];}else if((m=d.match(/^(\d{4})-(\d{2})-(\d{2})/))){y=+m[1];mo=+m[2];day=+m[3];}else return NaN;
+  return Date.UTC(y,mo-1,day,+t[1]-7,+t[2]);
+}
+function scfProductionEarlyTokens(text){return String(text||'').split(/[,;+\n]/).map(x=>normalizeLookupText(x)).filter(Boolean);}
+function scfProductionEarlyExcluded(text,line){
+  const tokens=scfProductionEarlyTokens(text);if(!tokens.length)return false;
+  const name=' '+normalizeLookupText(line?.productName||'')+' ';
+  return tokens.some(token=>name.includes(' '+token+' '));
+}
+function scfProductionEarlyActive(early,order,baseDate,now=Date.now()){
+  if(!early||early.enabled===false||!early.prodWorkShiftId||!baseDate)return false;
+  const created=Date.parse(order?.productionScheduleStartedAt||order?.createdAtIso||'');
+  const at=Number.isFinite(created)?created:now;
+  const before=scfProductionEarlyAt(baseDate,early.createdBefore||'07:00'),move=scfProductionEarlyAt(baseDate,early.moveAt||'08:00');
+  return Number.isFinite(before)&&at<before&&!(Number.isFinite(move)&&now>=move);
+}
 function scfTripProductionPlan(order,plannedShift,trips=window.__SCF_TRIPS||[],prodShiftRules=window.__SCF_PROD_SHIFT_RULES){
   if(!scfUsesTripProductionSchedule(order)||order?.prodShiftAssignMode==='manual')return scfStoredProductionPlan(order,prodShiftRules);
   const resolved=scfOrderProductionResolution(order,plannedShift,trips);
@@ -445,9 +466,15 @@ function scfTripProductionPlan(order,plannedShift,trips=window.__SCF_TRIPS||[],p
   if(!selected&&!schedule.actualProdTime)return null;
   // A representative time is retained for older reports; the selected shift ID is authoritative.
   const prodTime=selected?selected.start:schedule.actualProdTime;
-  return {shift:{...(plannedShift||{id:'',name:deliveryShift.name}),...(selected?{prodWorkShiftId:selected.id}: {})},prodTime,prodWorkShiftId:selected?.id||'',
+  const standard={shift:{...(plannedShift||{id:'',name:deliveryShift.name}),...(selected?{prodWorkShiftId:selected.id}: {})},prodTime,prodWorkShiftId:selected?.id||'',
     prodDate:addDaysVN(baseDate,schedule.prodDateOffset||0),labelTime:schedule.labelPrintTime,
     labelDate:addDaysVN(baseDate,schedule.labelPrintDateOffset||0),manual:false,source:resolved.source};
+  const early=deliveryShift?.productionEarly;
+  const earlyRule=early?.prodWorkShiftId?rules.find(r=>String(r.id)===String(early.prodWorkShiftId)&&r.active!==false):null;
+  if(!earlyRule||String(earlyRule.id)===String(standard.prodWorkShiftId)||!scfProductionEarlyActive(early,order,baseDate))return standard;
+  return {...standard,shift:{...standard.shift,prodWorkShiftId:earlyRule.id},prodTime:earlyRule.start,prodWorkShiftId:earlyRule.id,
+    prodDate:addDaysVN(baseDate,early.prodDateOffset||0),source:'Làm sớm: '+earlyRule.name+' (đến '+(early.moveAt||'08:00')+' về ca chuẩn)',
+    standardPlan:standard,earlyExclude:early.excludeProducts||''};
 }
 function scfApplyAutomaticProduction(order,plannedShift,trips){
   if(!scfUsesTripProductionSchedule(order))return order;
@@ -461,9 +488,22 @@ function scfApplyAutomaticProduction(order,plannedShift,trips){
     prodWorkShiftId:plan?.prodWorkShiftId||'',
     labelDate:plan?.labelDate||'',labelTime:plan?.labelTime||''
   };
+  // V1043: làm sớm — dòng sản phẩm loại trừ (vd bánh cuốn) giữ ca chuẩn; đơn chỉ có sản phẩm loại trừ thì cả đơn theo ca chuẩn.
+  const std=plan?.standardPlan,excluded=line=>!!std&&scfProductionEarlyExcluded(plan.earlyExclude,line);
+  const stdValues=std?{prodDate:std.prodDate||'',prodTime:std.prodTime||'',prodWorkShiftId:std.prodWorkShiftId||'',labelDate:std.labelDate||'',labelTime:std.labelTime||''}:null;
+  const normalLines=(order.lines||[]).filter(line=>!(line.shiftOverride&&!line.productionEarlyExcluded)&&!line.productionScheduleCopiedFromTripId);
+  if(std&&normalLines.length&&normalLines.every(excluded))Object.assign(values,stdValues);
+  const allExcluded=std&&normalLines.length&&normalLines.every(excluded);
   let touched=Object.entries(values).some(([key,value])=>String(order[key]||'')!==String(value));
   const lineValues={prodDate:values.prodDate,prodTime:values.prodTime,prodWorkShiftId:values.prodWorkShiftId,labelDate:values.labelDate,labelTime:values.labelTime};
   const lines=(order.lines||[]).map(line=>{
+    if(line.productionEarlyExcluded&&(!excluded(line)||allExcluded)){
+      const {shiftOverride,productionEarlyExcluded,...rest}=line;touched=true;return {...rest,...lineValues};
+    }
+    if(!allExcluded&&excluded(line)&&(!line.shiftOverride||line.productionEarlyExcluded)&&!line.productionScheduleCopiedFromTripId){
+      if(line.shiftOverride&&Object.entries(stdValues).every(([key,value])=>String(line[key]||'')===String(value)))return line;
+      touched=true;return {...line,...stdValues,shiftOverride:true,productionEarlyExcluded:true};
+    }
     if(line.shiftOverride||line.productionScheduleCopiedFromTripId||!Object.entries(lineValues).some(([key,value])=>String(line[key]||'')!==String(value)))return line;
     touched=true;return {...line,...lineValues};
   });
@@ -667,7 +707,7 @@ function scfProdShiftPlanBase(order,prodShifts,prodShiftRules){
   const trip=(window.__SCF_TRIPS||[]).find(t=>String(t.id)===String(order.tripId||''));
   const locked=['done','cancelled','failed','delivering'].includes(order.status)||trip&&(trip.driverDispatchedAt||['active','completion_pending','completed','cancelled'].includes(trip.status));
   if(locked&&order.prodTime)return {shift:prodShiftSmallDisplay({name:'Ca SX đã lưu',prodWorkShiftId:order.prodShiftAssignMode==='manual'?'':order.prodWorkShiftId},order.prodTime,prodShiftRules),prodWorkShiftId:order.prodShiftAssignMode==='manual'?'':order.prodWorkShiftId||'',prodTime:order.prodTime,prodDate:order.prodDate||'',labelTime:order.labelTime||'',labelDate:order.labelDate||'',manual:order.prodShiftAssignMode==='manual',frozen:true};
-  const manualLine=(order.lines||[]).find(l=>l.shiftOverride&&(l.prodTime||l.prodDate||l.labelTime||l.labelDate));
+  const manualLine=(order.lines||[]).find(l=>l.shiftOverride&&!l.productionEarlyExcluded&&(l.prodTime||l.prodDate||l.labelTime||l.labelDate));
   if(manualLine){
     const manualShift=getProdShiftByProdTime(manualLine.prodTime,prodShifts||[]);
     return {
@@ -1133,6 +1173,56 @@ function ProdShiftsTab({prodShifts,setProdShifts,prodShiftRules,setProdShiftRule
   );
 }
 
+// V1043: bảng cài đặt "Làm sớm" cho nhiều ca giao cùng lúc.
+function ScfProductionEarlyPanel({shifts,setShifts,workRules,currentUser}){
+  const list=shifts||[];
+  const firstOn=list.find(s=>s.productionEarly&&s.productionEarly.enabled!==false);
+  const blank={prodWorkShiftId:'',prodDateOffset:0,createdBefore:'07:00',moveAt:'08:00',excludeProducts:'BÁNH CUỐN, B.CUỐN, B CUỐN'};
+  const[form,setForm]=useState(()=>({...blank,...(firstOn?.productionEarly||{})}));
+  const[selected,setSelected]=useState(()=>new Set(list.filter(s=>s.productionEarly&&s.productionEarly.enabled!==false).map(s=>String(s.id))));
+  const[err,setErr]=useState('');
+  const set=(k,v)=>{setForm(f=>({...f,[k]:v}));setErr('');};
+  const toggle=id=>setSelected(prev=>{const n=new Set(prev);n.has(id)?n.delete(id):n.add(id);return n;});
+  const valid=t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t||''));
+  const save=()=>{
+    if(selected.size){
+      if(!workRules.some(r=>String(r.id)===String(form.prodWorkShiftId)&&r.active!==false)){setErr('Chọn ca SX làm sớm.');return;}
+      if(!valid(form.createdBefore)||!valid(form.moveAt)){setErr('Nhập đủ giờ: đơn tạo trước và giờ chuyển về ca chuẩn.');return;}
+      if(form.createdBefore>form.moveAt){setErr('Giờ chuyển về ca chuẩn phải sau hoặc bằng mốc giờ tạo đơn.');return;}
+      const bad=list.filter(s=>selected.has(String(s.id))&&String(s.productionSchedule?.prodWorkShiftId||'')===String(form.prodWorkShiftId));
+      if(bad.length){setErr('Ca SX làm sớm đang trùng ca chuẩn của: '+bad.map(s=>s.name).join(', ')+'.');return;}
+      const noBase=list.filter(s=>selected.has(String(s.id))&&!s.productionSchedule?.prodWorkShiftId);
+      if(noBase.length){setErr('Cài quy tắc chung (ca chuẩn) trước cho: '+noBase.map(s=>s.name).join(', ')+'.');return;}
+    }
+    const stamp=new Date().toISOString(),actor=currentUser?.name||'';
+    const config={enabled:true,prodWorkShiftId:form.prodWorkShiftId,prodDateOffset:Number(form.prodDateOffset)||0,createdBefore:form.createdBefore,moveAt:form.moveAt,excludeProducts:String(form.excludeProducts||'').trim(),updatedAt:stamp,updatedBy:actor};
+    setShifts(prev=>prev.map(s=>{
+      const on=selected.has(String(s.id)),had=!!s.productionEarly;
+      if(!on&&!had)return s;
+      const next=on?config:null;
+      if(JSON.stringify(s.productionEarly||null)===JSON.stringify(next))return s;
+      const {productionEarly,...rest}=s;
+      return {...rest,...(on?{productionEarly:config}:{}),updatedAt:stamp,updatedBy:actor,productionScheduleHistory:[...(s.productionScheduleHistory||[]),{at:stamp,by:actor,action:on?'Lưu cài đặt làm sớm':'Tắt làm sớm',before:{productionEarly:s.productionEarly||null},after:{productionEarly:next}}]};
+    }));
+    window.showToast(selected.size?'Đã lưu cài đặt làm sớm cho '+selected.size+' ca giao.':'Đã tắt làm sớm.','success');
+  };
+  const rules=workRules.filter(r=>r.active!==false);
+  const off=n=>Number(n)===0?'Cùng ngày ca giao (0)':Number(n)<0?'Trước ngày ca giao 1 ngày (-1)':'Sau ngày ca giao 1 ngày (+1)';
+  return h('div',{className:'card',style:{marginTop:16,padding:14}},
+    h('h4',{style:{margin:'0 0 6px'}},'Làm sớm ở ca khác, đến giờ tự trả về ca chuẩn'),
+    h('p',{style:{fontSize:12,color:'var(--tx2)',margin:'0 0 10px'}},'Đơn của các ca giao đã tích, tạo trước mốc giờ của ngày giao, được xếp vào ca SX làm sớm (giờ tem giữ theo ca chuẩn). Sản phẩm loại trừ vẫn ở ca chuẩn. Đến giờ chuyển, máy chủ trả các đơn còn ở ca làm sớm về ca chuẩn (ghi là chọn tay, có lịch sử đơn). Đơn tạo sau mốc giờ vào thẳng ca chuẩn.'),
+    h('div',{style:{display:'flex',flexWrap:'wrap',gap:8,marginBottom:10}},list.map(s=>h('label',{key:s.id,style:{display:'inline-flex',alignItems:'center',gap:6,padding:'4px 10px',border:'1px solid var(--bd)',borderRadius:6,cursor:'pointer',background:selected.has(String(s.id))?'#EAF4EF':'transparent'}},
+      h('input',{type:'checkbox',checked:selected.has(String(s.id)),onChange:()=>toggle(String(s.id)),style:{width:'auto',margin:0}}),s.name,
+      s.productionSchedule?.prodWorkShiftId&&h('small',{style:{color:'var(--tx2)'}},' · chuẩn: '+(workRules.find(r=>String(r.id)===String(s.productionSchedule.prodWorkShiftId))?.name||'')) ))),
+    h('div',{className:'g2',style:{gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))'}},
+      h(F,{label:'Ca SX làm sớm'},h('select',{value:form.prodWorkShiftId,onChange:e=>set('prodWorkShiftId',e.target.value)},h('option',{value:''},'— Chọn ca SX —'),rules.map(r=>h('option',{key:r.id,value:r.id},r.name)))),
+      h(F,{label:'Ngày SX làm sớm'},h('select',{value:form.prodDateOffset,onChange:e=>set('prodDateOffset',Number(e.target.value))},[-1,0,1].map(n=>h('option',{key:n,value:n},off(n))))),
+      h(F,{label:'Đơn tạo trước (giờ ngày giao)'},h('input',{type:'time',value:form.createdBefore,onChange:e=>set('createdBefore',e.target.value)})),
+      h(F,{label:'Trả về ca chuẩn lúc (ngày giao)'},h('input',{type:'time',value:form.moveAt,onChange:e=>set('moveAt',e.target.value)})),
+      h(F,{label:'Sản phẩm loại trừ (cách nhau dấu phẩy)'},h('input',{value:form.excludeProducts,placeholder:'VD: BÁNH CUỐN, B.CUỐN',onChange:e=>set('excludeProducts',e.target.value)}))),
+    err&&h('p',{role:'alert',style:{color:'#c62828'}},err),
+    h('div',{style:{display:'flex',justifyContent:'flex-end',marginTop:8}},h('button',{className:'bp','data-scf-action':'write',onClick:save},h('i',{className:'ti ti-device-floppy'}),' Lưu cài đặt làm sớm')));
+}
 function TripProductionSettings({shifts,setShifts,prodShifts,prodShiftRules,currentUser,orders=[],customers=[]}){
   const [editing,setEditing]=useState(null),[config,setConfig]=useState(null),[mode,setMode]=useState('shift'),[tripId,setTripId]=useState(''),[day,setDay]=useState(''),[error,setError]=useState('');
   const [areaFilter,setAreaFilter]=useState(''),[customerFilter,setCustomerFilter]=useState('');
@@ -1227,6 +1317,7 @@ function TripProductionSettings({shifts,setShifts,prodShifts,prodShiftRules,curr
     h('h3',null,'2. Từ ca giao hàng / chuyến → lịch SX và in tem'),
     h('p',null,'Đặt quy tắc chung, sau đó thêm ngoại lệ theo địa điểm và giờ giao. Đơn không khớp ngoại lệ sẽ theo lịch chung. Ngày SX và ngày tem tính theo ngày của ca giao hàng / chuyến.'),
     h('div',{style:{overflowX:'auto'}},h('table',{className:'tbl',style:{width:'100%'}},h('thead',null,h('tr',null,['Ca giao hàng','Quy tắc chung','Ngoại lệ',''].map(x=>h('th',{key:x},x)))),h('tbody',null,(shifts||[]).map(s=>h('tr',{key:s.id},h('td',null,s.name),h('td',null,s.productionSchedule?shiftName(s.productionSchedule,s.name)+' / Tem '+s.productionSchedule.labelPrintTime:'Chưa cài quy tắc chung'),h('td',null,(s.productionScheduleRules||[]).filter(r=>r.scope!=='default'&&r.active!==false).length+' dòng'),h('td',null,h('button',{onClick:()=>open(s)},'Cài đặt'))))))),
+    h(ScfProductionEarlyPanel,{key:JSON.stringify((shifts||[]).map(s=>[s.id,s.productionEarly||null])),shifts,setShifts,workRules,currentUser}),
     editing&&h(Modal,{title:'Lịch SX và in tem — '+current.name,className:'production-schedule-modal',lg:'xl',onClose:()=>setEditing(null)},
       h('div',{style:{display:'flex',gap:20,flexWrap:'wrap',marginBottom:12}},[['shift','Theo ca giao hàng'],['trip','Theo chuyến giao hàng']].map(([value,label])=>h('label',{key:value,style:{display:'flex',alignItems:'center',gap:6}},h('input',{type:'radio',name:'production-context',value,checked:mode===value,onChange:()=>{setMode(value);setPreviewPage(0);setError('');},style:{width:18,height:18,margin:0}}),label))),
       mode==='trip'&&h('div',{className:'g2'},h(F,{label:'Ngày của chuyến'},h('input',{type:'date',value:day,onChange:e=>{setDay(e.target.value);setTripId('');setPreviewPage(0);setError('');}})),h(F,{label:'Chuyến giao hàng'},h('select',{value:tripId,onChange:e=>{setTripId(e.target.value);setPreviewPage(0);setError('');}},h('option',{value:''},'— Chọn chuyến —'),trips.filter(t=>toIsoDate(t.deliveryDate)===day||String(t.id)===String(tripId)).map(t=>h('option',{key:t.id,value:String(t.id)},t.deliveryDate+' · '+(t.shiftName||current.name)+' · '+t.id+(locked(t)?' · Đã khóa':'')))))),

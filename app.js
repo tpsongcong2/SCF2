@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1042';
+const SCF_BUILD_VERSION='V1046';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -150,11 +150,13 @@ function scfReconcileTripOrderLinks(currentTrips,currentOrders,products,{automat
   });
   return {trips,changed};
 }
+function scfAutoDispatchedOpen(trip){return !!trip?.autoDispatched&&!!trip?.driverDispatchedAt&&!trip?.startTime&&String(trip?.status||'')==='assigned';}
 function scfCreateAutomaticTripLookup(trips){
   const byShiftId=new Map(),byShiftName=new Map();
   const key=(date,shift)=>JSON.stringify([String(date||'').trim(),shift]);
   const add=trip=>{
-    if(trip?.driverDispatchedAt||['active','completion_pending','completed','cancelled'].includes(String(trip?.status||'')))return;
+    // V1045: chuyến máy chủ tự giao lái xe lúc 19:00 (autoDispatched) mà lái xe chưa bắt đầu chạy vẫn nhận đơn mới.
+    if((trip?.driverDispatchedAt&&!scfAutoDispatchedOpen(trip))||['active','completion_pending','completed','cancelled'].includes(String(trip?.status||'')))return;
     const idKey=key(trip.deliveryDate,String(trip.shiftId||'')),nameKey=key(trip.deliveryDate,normalizeLookupText(trip.shiftName||''));
     if(!byShiftId.has(idKey))byShiftId.set(idKey,trip);
     if(!byShiftName.has(nameKey))byShiftName.set(nameKey,trip);
@@ -173,7 +175,7 @@ function scfPlanAutomaticOrders(orders,trips,prodShifts,customers,actorName,limi
     if(pendingOnly&&order?.automaticPlanningPending!==true)return order;
     if(changed>=limit||!order||!['','pending','assigned'].includes(String(order.status||'')))return order;
     const linked=tripById.get(String(order.tripId||''));
-    if(linked&&(linked.driverDispatchedAt||['active','completion_pending','completed','cancelled'].includes(String(linked.status||''))))return order;
+    if(linked&&((linked.driverDispatchedAt&&!scfAutoDispatchedOpen(linked))||['active','completion_pending','completed','cancelled'].includes(String(linked.status||''))))return order;
     const plannedShift=getProdShiftForOrder(order,prodShifts||[],customers||[]);
     if(plannedShift?.routingConflict||plannedShift?.productRoutingRuleId&&!resolveCurrentDeliveryShift(order,plannedShift))return order;
     let next=order;
@@ -185,7 +187,7 @@ function scfPlanAutomaticOrders(orders,trips,prodShifts,customers,actorName,limi
         const shiftId=String(deliveryShift.id||'').trim(),shiftName=String(deliveryShift.name||'').trim();
         // Keep an existing eligible link when legacy data has multiple trips
         // for the same date/shift; array order must not move its orders.
-        const linkedMatches=linked&&!linked.driverDispatchedAt&&['planning','assigned',''].includes(String(linked.status||''))
+        const linkedMatches=linked&&(!linked.driverDispatchedAt||scfAutoDispatchedOpen(linked))&&['planning','assigned',''].includes(String(linked.status||''))
           &&String(linked.deliveryDate||'')===tripDate
           &&(shiftId?String(linked.shiftId||'')===shiftId:normalizeLookupText(linked.shiftName)===normalizeLookupText(shiftName));
         trip=linkedMatches?linked:lookup.find(tripDate,shiftId,shiftName);
@@ -276,7 +278,7 @@ function scfLoadOptionalScript(name,url,failMessage='Chưa tải được công 
 // Sửa một tệp dưới đây thì tăng ?v= tại đây (không còn trong index.html; sw.js vẫn lưu sẵn để dùng khi mất mạng).
 // V921: đơn giải trình tải ngầm khi mở trang chấm công (trang hiện ngay, không chờ).
 const SCF_ATTENDANCE_REQUESTS_SCRIPT='./attendance-requests.js?v=925';
-const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=1042'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=1017'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=1017'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
+const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=1042'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=1046'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=1017'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
 const SCF_LAZY_PAGE_SCRIPTS={attendance_closing:['attendance-closing.js'],work_schedule:['work-schedule.js'],attendance_today:['attendance-today.js'],workrules:['work-rules.js'],driverprintlog:['driver-print-history.js'],attp_audit:['attp-audit.js','attp-documents.js'],attp_claims:['attp-audit.js','attp-documents.js'],attp_process:['attp-audit.js','attp-documents.js'],attp_standards:['attp-audit.js','attp-documents.js'],attp_daily:['attp-audit.js','attp-documents.js'],attp_legal:['attp-audit.js','attp-documents.js'],personnel:['personnel.js'],depts:['organization.js'],customers:['organization.js'],areas:['organization.js'],workcats:['organization.js'],tasks:['organization.js'],notifications:['notifications.js'],userguide:['user-guide.js'],nccs:['navigation-reports.js'],nccgoods:['navigation-reports.js'],purchaseorders:['navigation-reports.js'],purchasegoods:['navigation-reports.js'],fuelpurchases:['navigation-reports.js'],fuelreport:['navigation-reports.js'],purchasereport:['navigation-reports.js'],maintreport:['navigation-reports.js'],materialusage:['navigation-reports.js'],powderdebtreport:['navigation-reports.js'],orderdetail:['order-detail.js'],salesreport:['navigation-reports.js'],marketsales:['navigation-reports.js'],invoicereport:['navigation-reports.js'],prodreport:['production-closing.js'],prodbom:['production-recipes.js'],prodsummary:['production-closing.js'],syncreport:['navigation-reports.js'],dbusage:['navigation-reports.js'],split:['navigation-reports.js','production-closing.js']};
 async function scfLoadPageScripts(page){
   // Nạp tuần tự theo thứ tự cũ trong index.html (attp-audit trước attp-documents).
@@ -1073,6 +1075,16 @@ function App(){
     if(reconciled.changed)tripsChanged=true;
     if(tripsChanged)setAutoTrips(withOld(allTrips0,reconciled.trips,oldTripIds));
     if(planned.changed)setOrders(withOld(allOrders0,nextOrders,oldOrderIds),workingTrips);
+    // V1045: báo lái xe khi có đơn mới tự vào chuyến đã được tự giao lúc 19:00.
+    if(planned.changed&&typeof addNotification==='function'){
+      const before=new Map((hotOrders||[]).map(o=>[String(o?.id||''),String(o?.tripId||'')]));
+      const tripMap=new Map(workingTrips.map(t=>[String(t.id),t]));
+      for(const order of nextOrders){
+        const tid=String(order?.tripId||'');if(!tid||before.get(String(order?.id||''))===tid)continue;
+        const trip=tripMap.get(tid);if(!scfAutoDispatchedOpen(trip)||!trip.driverId)continue;
+        addNotification({recipientId:trip.driverId,title:'Có đơn mới vào chuyến',message:(order.pointName||order.customer||order.id)+' · '+(trip.shiftName||trip.id)+' - '+trip.deliveryDate,icon:'ti-package',sourceType:'order',sourceId:order.id,targetPage:'trips'});
+      }
+    }
   },[loading,pageReady,autoSyncReady,page,isFaceMask,session,employees,orders,trips,shifts,prodShifts,customers,products,automaticPlanRevision]);
 
   const mergeWarehouseTrip=async(tripId,mode='manual',expectedIds=[],options={})=>{
