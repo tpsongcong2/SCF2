@@ -4150,7 +4150,8 @@ function DeliveryOrdersTab({assets=[],orders,setOrders,customers,setCustomers,pr
   const assignTripManually=async(order,newTripId,productionSelection)=>{
     if(!canEditMobileOrder||window.__SCF_ACCESS_CONTEXT?.readOnly)return false;
     const hasProductionChange=productionSelection&&productionSelection.mode!=='keep';
-    const productionRules=prodShiftRules?.length?prodShiftRules:DEF_PROD_SHIFT_RULES;
+    // V1047: gồm cả ca tách nhỏ (Chiều sớm 14H (ĐT), Đêm sớm 2H…) như ô chọn Ca SX — trước đây báo "Hãy chọn ngày SX và ca SX hợp lệ".
+    const productionRules=scfProdShiftRulesWithSplit(prodShiftRules?.length?prodShiftRules:DEF_PROD_SHIFT_RULES);
     if(hasProductionChange){
       const source=orderTrip(order),target=tripById.get(String(newTripId));
       if(dispatchedTrip(source)||dispatchedTrip(target)){window.showToast('Ca SX đã khóa vì chuyến đã giao lái xe.','warn');return false;}
