@@ -3197,7 +3197,10 @@ function DeliveryOrderTripModal({order,trips,trip,defaultDate,disabled,onConfirm
   const autoPlan=productionEditMode==='auto'?scfTripProductionPlan(autoDraft,getProdShiftForOrder(autoDraft,prodShifts,customers),trips,rules):null;
   const displayPlan=productionEditMode==='auto'&&(productionChoice==='auto'||tripId!==String(trip?.id||''))?autoPlan:productionPlan;
   const displayedRule=rules.find(rule=>String(rule.id)===String(displayPlan?.prodWorkShiftId||''))||rules.find(rule=>rule.start===displayPlan?.prodTime)||currentRule;
-  const shownRuleName=(displayedRule&&scfProdSplitParentKind(displayedRule)&&productionPlan.shift?.name)||displayedRule?.name||productionPlan.shift?.name||'';
+  // V1048: ca cha (Ca chiều sớm/Ca đêm sớm) hiện đúng ca nhỏ theo chuyến đang chọn (vd Chiều sớm 14H30 (SSTN)).
+  // Trước đây lấy tên ca SX đang lưu của đơn → chọn "Theo chuyến giao" vẫn hiện "Ca đêm muộn".
+  const shownTrip=(trips||[]).find(t=>String(t.id)===String(tripId))||trip;
+  const shownRuleName=(displayedRule&&scfProdSplitParentKind(displayedRule)&&scfProdSplitActiveDate(displayPlan?.prodDate||productionPlan.prodDate||order.deliveryDate)&&shownTrip&&scfProdSplitRuleForTripShift(displayedRule,shownTrip.shiftName,rules)?.name)||displayedRule?.name||displayPlan?.shift?.name||productionPlan.shift?.name||'';
   const timingDisabled=disabled||saving||productionLocked||productionEditMode!=='manual';
   const toggleProductionMode=()=>{
     if(productionEditMode==='auto'){
