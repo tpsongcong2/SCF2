@@ -674,7 +674,10 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
           }))));
         return out;
       })),
-      showTotalRow&&h('tfoot',null,h('tr',null,h('td',null,'TỔNG'),groupRules.map(rule=>h('td',{key:rule.id,className:'n'},v997Num(cell(list.filter(row=>String(row.shift)===String(rule.id)),v997Qty)))),h('td',{className:'n'},v997Num(cell(list,v997Qty))),h('td',{className:'n'},v997Num(cell(list,v997Stock))),h('td',{className:'n'},v997Num(cell(list,v997Need)))))));
+      (showTotalRow||showFamilyWeight)&&h('tfoot',null,showTotalRow&&h('tr',null,h('td',null,'TỔNG'),groupRules.map(rule=>h('td',{key:rule.id,className:'n'},v997Num(cell(list.filter(row=>String(row.shift)===String(rule.id)),v997Qty)))),h('td',{className:'n'},v997Num(cell(list,v997Qty))),h('td',{className:'n'},v997Num(cell(list,v997Stock))),h('td',{className:'n'},v997Num(cell(list,v997Need)))),
+        // V1049: dòng tổng khối lượng 3 loại BÚN · PHỞ · BÁNH CUỐN của riêng bảng ca này (theo quyền xem tổng theo loại).
+        showFamilyWeight&&h('tr',{className:'prod-v997-family'},h('td',{colSpan:groupRules.length+4},h('span',{className:'lbl'},'Tổng '+String(groupName).toLowerCase()+':'),
+          ...[0,1,2].map(rank=>h('span',{key:rank,className:'fam'},['BÚN','PHỞ','BÁNH CUỐN'][rank]+': ',h('b',null,stockQtyText(list.filter(row=>scfProductionProductGroupRank(row)===rank).reduce((sum,row)=>sum+(row.weightKg||0),0))+' kg'))))))));
   };
   const v997Groups=[...new Map(rows.map(row=>[String(row.shiftGroup||row.rule?.group||'Chưa xác định'),true])).keys()];
   /* V1003: bỏ qua ca không có đơn → bấm Ca tiếp là ra ngay số liệu ca kế tiếp có đơn */
@@ -727,9 +730,11 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     h('button',{type:'button',className:'bp production-summary-print','data-scf-action':'view',disabled:!rows.length,onClick:printSummary},h('i',{className:'ti ti-printer'}),' In đơn sản xuất tổng')),
     h('div',{className:'production-summary-main'},
     rows.length>0&&h('div',{className:'production-mobile-only production-unified-summary prod-v997'},
-      h('div',{className:'production-mobile-scope'},h('b',null,scopeLabel),showShiftWeight&&h('strong',{className:'production-scope-weight','aria-label':unknownWeightLines?'Tổng khối lượng đã quy đổi, còn dòng thiếu quy cách':'Tổng khối lượng quy đổi'},(unknownWeightLines?'Đã quy đổi: ':'Tổng: ')+totalWeightKg.toLocaleString('vi-VN',{maximumFractionDigits:3})+' kg')),
+      h('div',{className:'production-mobile-scope'},h('b',null,scopeLabel),(showFamilyWeight||showShiftWeight)&&h('span',{className:'production-scope-right'},
+        // V1049: tổng 3 loại của tất cả ca nằm bên trái ô Tổng (thay cho dải riêng bên dưới).
+        showFamilyWeight&&h('span',{className:'production-family-weights production-family-inline','aria-label':'Khối lượng theo loại sản phẩm'},...familyWeights.map(family=>h('span',{key:family.rank},family.label+': ',h('b',null,stockQtyText(family.kg)+' kg')))),
+        showShiftWeight&&h('strong',{className:'production-scope-weight','aria-label':unknownWeightLines?'Tổng khối lượng đã quy đổi, còn dòng thiếu quy cách':'Tổng khối lượng quy đổi'},(unknownWeightLines?'Đã quy đổi: ':'Tổng: ')+totalWeightKg.toLocaleString('vi-VN',{maximumFractionDigits:3})+' kg'))),
       (showShiftWeight||showFamilyWeight)&&unknownWeightLines>0&&h('small',{className:'production-weight-warning',role:'status'},unknownWeightLines+' dòng chưa có khối lượng quy đổi. Cần khai báo kg/đơn vị trong danh mục sản phẩm để tính đủ tổng.'),
-      showFamilyWeight&&h('div',{className:'production-family-weights','aria-label':'Khối lượng theo loại sản phẩm'},...familyWeights.map(family=>h('span',{key:family.rank},family.label+': ',h('b',null,stockQtyText(family.kg)+' kg')))),
       ...v997Content,
       tripGroupLabel&&h('small',{className:'production-mobile-footnote production-trip-group-note'},'Đang xem riêng nhóm '+tripGroupLabel+': chỉ tính đơn thuộc chuyến '+tripGroupLabel+' (đơn chưa xếp chuyến tính theo khu vực địa điểm). Tồn được trừ vào nhóm đang xem.'),
       h('small',{className:'production-mobile-footnote'},'SL cần SX = SL đặt − Tồn sử dụng (tối thiểu 0). Đêm lấy tồn 1h. Chiều lấy tồn 9h; sau 13h, nếu đã cập nhật thì thay bằng tồn 13h cùng ngày. Không cộng tồn 9h và 13h. Phân bổ cho Sớm trước, Muộn chỉ dùng phần còn lại. Mã lẻ tính từng dòng đơn.')

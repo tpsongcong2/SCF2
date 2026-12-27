@@ -2931,3 +2931,13 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .scf-build-badge.ok{background:#e3f4ea;color:#1d7a45}
 .scf-build-badge.old{background:#fde5e3;color:#b42318}
 .scf-build-badge.unknown{background:#eef0f2;color:#667085;font-weight:600}
+
+/* V1049: tổng 3 loại bên trái ô Tổng; dòng tổng 3 loại trong bảng ca đêm / ca chiều */
+.production-scope-right{margin-left:auto;display:flex;align-items:center;justify-content:flex-end;gap:6px 18px;flex-wrap:wrap}
+.production-scope-right .production-scope-weight{margin-left:0;padding-left:14px;border-left:2px solid var(--bd)}
+.production-family-weights.production-family-inline{display:inline-flex;margin:0;padding:4px 12px;gap:4px 18px;font-weight:500}
+.prod-v997-table tfoot tr.prod-v997-family td{background:#eef6e4;font-weight:600;text-align:left;color:var(--tx2);padding:8px 12px}
+.prod-v997-family .lbl{margin-right:14px;color:var(--pri3);font-weight:800}
+.prod-v997-family .fam{display:inline-block;margin-right:22px;white-space:nowrap}
+.prod-v997-family .fam b{color:var(--pri3);font-variant-numeric:tabular-nums}
+@media(max-width:600px){.production-scope-right{margin-left:0;justify-content:flex-start}.production-scope-right .production-scope-weight{padding-left:10px}.prod-v997-family .fam{margin-right:12px}}
