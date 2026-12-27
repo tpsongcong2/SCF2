@@ -658,6 +658,9 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     return h('div',{key:'grp-'+groupName,className:'prod-v997-block'},h('table',{className:'prod-v997-table prod-v997-grid'+(narrow?' narrow':''),style:{'--ncols':groupRules.length+3}},
       h('thead',null,
         h('tr',{className:'prod-v997-title'},h('th',{colSpan:groupRules.length+4},String(groupName).toUpperCase()+' · '+workshopLabel)),
+        // V1050: dòng tổng 3 loại BÚN · PHỞ · BÁNH CUỐN của riêng ca này, đặt trước bảng chi tiết (theo quyền xem tổng theo loại).
+        showFamilyWeight&&h('tr',{className:'prod-v997-family'},h('th',{colSpan:groupRules.length+4},h('span',{className:'lbl'},'Tổng '+String(groupName).toLowerCase()+':'),
+          ...[0,1,2].map(rank=>h('span',{key:rank,className:'fam'},['BÚN','PHỞ','BÁNH CUỐN'][rank]+': ',h('b',null,stockQtyText(list.filter(row=>scfProductionProductGroupRank(row)===rank).reduce((sum,row)=>sum+(row.weightKg||0),0))+' kg'))))),
         h('tr',{className:'prod-v997-cols'},h('th',{className:'l'},'SP'),groupRules.map(rule=>{const [a,b]=v997ColLabel(rule);return h('th',{key:rule.id,className:v997Area(rule)+' pick',role:'button',tabIndex:0,title:'Xem riêng '+rule.name,onClick:()=>setShift(rule.id)},a,h('br'),b);}),h('th',{className:'sum'},'Tổng'),h('th',null,'Tồn'),h('th',{className:'need'},'Cần',h('br'),'SX'))),
       h('tbody',null,productKeys.flatMap(([key,sample])=>{
         const productRows=list.filter(row=>String(row.productId)+'|'+String(row.unit||'').toLowerCase()===key);
@@ -674,10 +677,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
           }))));
         return out;
       })),
-      (showTotalRow||showFamilyWeight)&&h('tfoot',null,showTotalRow&&h('tr',null,h('td',null,'TỔNG'),groupRules.map(rule=>h('td',{key:rule.id,className:'n'},v997Num(cell(list.filter(row=>String(row.shift)===String(rule.id)),v997Qty)))),h('td',{className:'n'},v997Num(cell(list,v997Qty))),h('td',{className:'n'},v997Num(cell(list,v997Stock))),h('td',{className:'n'},v997Num(cell(list,v997Need)))),
-        // V1049: dòng tổng khối lượng 3 loại BÚN · PHỞ · BÁNH CUỐN của riêng bảng ca này (theo quyền xem tổng theo loại).
-        showFamilyWeight&&h('tr',{className:'prod-v997-family'},h('td',{colSpan:groupRules.length+4},h('span',{className:'lbl'},'Tổng '+String(groupName).toLowerCase()+':'),
-          ...[0,1,2].map(rank=>h('span',{key:rank,className:'fam'},['BÚN','PHỞ','BÁNH CUỐN'][rank]+': ',h('b',null,stockQtyText(list.filter(row=>scfProductionProductGroupRank(row)===rank).reduce((sum,row)=>sum+(row.weightKg||0),0))+' kg'))))))));
+      showTotalRow&&h('tfoot',null,h('tr',null,h('td',null,'TỔNG'),groupRules.map(rule=>h('td',{key:rule.id,className:'n'},v997Num(cell(list.filter(row=>String(row.shift)===String(rule.id)),v997Qty)))),h('td',{className:'n'},v997Num(cell(list,v997Qty))),h('td',{className:'n'},v997Num(cell(list,v997Stock))),h('td',{className:'n'},v997Num(cell(list,v997Need)))))));
   };
   const v997Groups=[...new Map(rows.map(row=>[String(row.shiftGroup||row.rule?.group||'Chưa xác định'),true])).keys()];
   /* V1003: bỏ qua ca không có đơn → bấm Ca tiếp là ra ngay số liệu ca kế tiếp có đơn */
