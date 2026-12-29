@@ -694,6 +694,22 @@ function scfDriverReportExcelWorkbook(ExcelJS,{report,month,driverName,activeShi
     ['Ghi chú','Ngày nghỉ tính theo báo cáo tháng. Chuyến hủy và chuyến 0 kg không tính công.']
   ],[36,65]);
   addSheet('Theo ca giao',['Ca giao hàng (cả tháng)','Số chuyến','Khối lượng (kg)'],report.shifts.map(item=>[item.name,number(item.trips),number(item.weight)]),[32,18,24]);
+  // V1052: tổng theo từng loại chuyến (ca giao + mức tiền một chuyến) cả tháng: số chuyến, khối lượng, thành tiền.
+  {
+    const payOf=row=>number(withActualPay?row.actualPay:row.totalPay),types=new Map();
+    report.rows.forEach(row=>{const price=payOf(row),key=JSON.stringify([row.deliveryShift,price]);const item=types.get(key)||{name:row.deliveryShift,price,trips:0,weight:0,amount:0};item.trips++;item.weight+=number(row.weight);item.amount+=price;types.set(key,item);});
+    const list=[...types.values()].sort((a,b)=>a.name.localeCompare(b.name,'vi',{numeric:true})||b.price-a.price);
+    const data=[];
+    [...new Set(list.map(item=>item.name))].forEach(name=>{
+      const parts=list.filter(item=>item.name===name);
+      parts.forEach(item=>data.push([item.name,item.price?item.price:'Không tính công',item.trips,item.weight,item.amount]));
+      if(parts.length>1)data.push(['Cộng '+name,'',parts.reduce((s,i)=>s+i.trips,0),parts.reduce((s,i)=>s+i.weight,0),parts.reduce((s,i)=>s+i.amount,0)]);
+    });
+    const sum=key=>list.reduce((s,i)=>s+i[key],0);
+    data.push(['TỔNG CỘNG','',sum('trips'),sum('weight'),sum('amount')]);
+    const sheet=addSheet('Tong loai chuyen',['Loại chuyến (ca giao)',(withActualPay?'Công thực tế':'Tiền công')+' 1 chuyến (đ)','Số chuyến','Khối lượng (kg)','Thành tiền (đ)'],data,[30,26,14,20,22]);
+    sheet.eachRow((row,index)=>{const first=String(row.getCell(1).value||'');if(index>1&&(first==='TỔNG CỘNG'||first.startsWith('Cộng '))){row.font={bold:true};row.eachCell(cell=>{cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:first==='TỔNG CỘNG'?'FFC6E0B4':'FFEAF3DE'}};});}});
+  }
   const detail=addSheet('Chi tiet chuyen',['STT','Ngày','Ca giao hàng',...(withArea?['Khu vực']:[]),'Số đơn','Khối lượng (kg)','Trạng thái','Công','Tiền công (đ)',...(withActualPay?['Công thực tế (đ)']:[])],rows.map((row,index)=>{
     const key=row.dateKey||scfTripDateKey(row.deliveryDate),match=/^(\d{4})-?(\d{2})-?(\d{2})$/.exec(key||'');
     const date=match?new Date(Date.UTC(+match[1],+match[2]-1,+match[3])):row.deliveryDate;

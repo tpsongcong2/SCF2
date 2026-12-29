@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1051';
+const SCF_BUILD_VERSION='V1053';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -135,9 +135,12 @@ function scfReconcileTripOrderLinks(currentTrips,currentOrders,products,{automat
   (products||[]).forEach(product=>{const id=String(product?.id||'');if(!productById.has(id))productById.set(id,product);});
   let changed=false;
   const trips=scfTripMembershipView(currentTrips,currentOrders).map(trip=>{
-    const wanted=[...new Set((trip.orderIds||[]).map(String))];
     const original=originalById.get(String(trip.id));
     const current=[...new Set((original?.orderIds||[]).map(String))];
+    // V1053: đơn không có trên máy này (chưa tải / đơn cũ) thì không phải đã rời chuyến → giữ nguyên trong danh sách.
+    const unknown=new Set(current.filter(id=>!orderById.has(id)));
+    const fromOrders=[...new Set((trip.orderIds||[]).map(String))];
+    const wanted=unknown.size?[...current.filter(id=>unknown.has(id)||fromOrders.includes(id)),...fromOrders.filter(id=>!current.includes(id))]:fromOrders;
     // save_auto_trips can repair membership on a manually created trip, but
     // only accepts cached weight on autoCreated trips. Keep its server-owned
     // weight here; page summaries calculate weight from the actual orders.
@@ -1071,7 +1074,9 @@ function App(){
     let tripsChanged=keptTrips.length!==(hotTrips||[]).length||advance.changed||planned.tripsChanged;
     // Repair only fields accepted by the automatic endpoint, so applying its
     // merged response reaches a stable state instead of queuing another save.
-    const reconciled=scfReconcileTripOrderLinks(workingTrips,nextOrders,products||[],{automaticWrite:true});
+    // V1053: đối chiếu thành viên chuyến với TẤT CẢ đơn đang có trên máy (kể cả đơn tải từ kho lưu để xem),
+    // nếu không chuyến cũ vừa về khối hằng ngày sẽ bị ghi danh sách đơn trống (mất chuyến trong Báo công lái xe).
+    const reconciled=scfReconcileTripOrderLinks(workingTrips,withOld(allOrders0,nextOrders,oldOrderIds),products||[],{automaticWrite:true});
     if(reconciled.changed)tripsChanged=true;
     if(tripsChanged)setAutoTrips(withOld(allTrips0,reconciled.trips,oldTripIds));
     if(planned.changed)setOrders(withOld(allOrders0,nextOrders,oldOrderIds),workingTrips);
