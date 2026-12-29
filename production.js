@@ -600,7 +600,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     const product=mobileProductMap.get(key);product.qtyProd+=row.qtyProd;product.rows.push(row);
   }));
   const mobileProducts=[...mobileProductMap.values()].sort(sortByProdOrder).map(product=>{const entry=stockByProductId.get(String(product.productId)),base=scfProductionStockMetrics(product,entry,date,shift,rules,stockClock);const valid=base.field&&product.rows.every(row=>row.stockMetrics?.stock!==null);const item={...product,stockMetrics:valid?{...base,stock:product.rows.reduce((sum,row)=>sum+row.stockMetrics.stock,0),needed:product.rows.reduce((sum,row)=>sum+row.stockMetrics.needed,0)}:base};return {...item,display:scfProductionProductDisplay(item),afternoon:base.field&&base.field!=='stockEvening'?scfProductionAfternoonSnapshot(entry,date,stockClock):null};});
-  const familyWeights=[0,1,2].map(rank=>({rank,label:['BÚN','PHỞ','BÁNH CUỐN'][rank],kg:rows.filter(row=>scfProductionProductGroupRank(row)===rank).reduce((sum,row)=>sum+(row.weightKg||0),0)}));
+  const familyWeights=[0,1,2].map(rank=>({rank,label:['BÚN','PHỞ','B.cuốn'][rank],kg:rows.filter(row=>scfProductionProductGroupRank(row)===rank).reduce((sum,row)=>sum+(row.weightKg||0),0)}));
   const stockLabels=new Set(mobileProducts.filter(p=>p.stockMetrics.field).map(p=>p.stockMetrics.label));
   const stockColumnLabel=stockLabels.size>1?'Tồn sử dụng':mobileProducts.find(p=>p.stockMetrics.field)?.stockMetrics.label||'Tồn';
   const stockQtyText=value=>value===null?'—':Number(value).toLocaleString('vi-VN',{maximumFractionDigits:3});
@@ -656,11 +656,13 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     const cell=(rows,fn)=>rows.reduce((sum,row)=>sum+(numFmt(fn(row))||0),0);
     const narrow=groupRules.length>3;
     return h('div',{key:'grp-'+groupName,className:'prod-v997-block'},h('table',{className:'prod-v997-table prod-v997-grid'+(narrow?' narrow':''),style:{'--ncols':groupRules.length+3}},
+      // V1051: cột cố định (SP + các ca + Tổng + Tồn + Cần SX) để điện thoại thấy đủ cột Cần SX và dòng TỔNG.
+      h('colgroup',null,h('col',{className:'c-sp'}),groupRules.map(rule=>h('col',{key:rule.id})),h('col',null),h('col',null),h('col',null)),
       h('thead',null,
         h('tr',{className:'prod-v997-title'},h('th',{colSpan:groupRules.length+4},String(groupName).toUpperCase()+' · '+workshopLabel)),
         // V1050: dòng tổng 3 loại BÚN · PHỞ · BÁNH CUỐN của riêng ca này, đặt trước bảng chi tiết (theo quyền xem tổng theo loại).
-        showFamilyWeight&&h('tr',{className:'prod-v997-family'},h('th',{colSpan:groupRules.length+4},h('span',{className:'lbl'},'Tổng '+String(groupName).toLowerCase()+':'),
-          ...[0,1,2].map(rank=>h('span',{key:rank,className:'fam'},['BÚN','PHỞ','BÁNH CUỐN'][rank]+': ',h('b',null,stockQtyText(list.filter(row=>scfProductionProductGroupRank(row)===rank).reduce((sum,row)=>sum+(row.weightKg||0),0))+' kg'))))),
+        showFamilyWeight&&h('tr',{className:'prod-v997-family'},h('th',{colSpan:groupRules.length+4},h('span',{className:'lbl'},'Tổng '+String(groupName).toLowerCase().replace(/^ca\s+/,'')+':'),
+          ...[0,1,2].map(rank=>h('span',{key:rank,className:'fam'},['BÚN','PHỞ','B.cuốn'][rank]+' ',h('b',null,stockQtyText(list.filter(row=>scfProductionProductGroupRank(row)===rank).reduce((sum,row)=>sum+(row.weightKg||0),0))),rank<2?' ·':' kg')))),
         h('tr',{className:'prod-v997-cols'},h('th',{className:'l'},'SP'),groupRules.map(rule=>{const [a,b]=v997ColLabel(rule);return h('th',{key:rule.id,className:v997Area(rule)+' pick',role:'button',tabIndex:0,title:'Xem riêng '+rule.name,onClick:()=>setShift(rule.id)},a,h('br'),b);}),h('th',{className:'sum'},'Tổng'),h('th',null,'Tồn'),h('th',{className:'need'},'Cần',h('br'),'SX'))),
       h('tbody',null,productKeys.flatMap(([key,sample])=>{
         const productRows=list.filter(row=>String(row.productId)+'|'+String(row.unit||'').toLowerCase()===key);
@@ -732,7 +734,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     rows.length>0&&h('div',{className:'production-mobile-only production-unified-summary prod-v997'},
       h('div',{className:'production-mobile-scope'},h('b',null,scopeLabel),(showFamilyWeight||showShiftWeight)&&h('span',{className:'production-scope-right'},
         // V1049: tổng 3 loại của tất cả ca nằm bên trái ô Tổng (thay cho dải riêng bên dưới).
-        showFamilyWeight&&h('span',{className:'production-family-weights production-family-inline','aria-label':'Khối lượng theo loại sản phẩm'},...familyWeights.map(family=>h('span',{key:family.rank},family.label+': ',h('b',null,stockQtyText(family.kg)+' kg')))),
+        showFamilyWeight&&h('span',{className:'production-family-weights production-family-inline','aria-label':'Khối lượng theo loại sản phẩm'},...familyWeights.map(family=>h('span',{key:family.rank},family.label+' ',h('b',null,stockQtyText(family.kg)),family.rank===2&&!showShiftWeight?' kg':''))),
         showShiftWeight&&h('strong',{className:'production-scope-weight','aria-label':unknownWeightLines?'Tổng khối lượng đã quy đổi, còn dòng thiếu quy cách':'Tổng khối lượng quy đổi'},(unknownWeightLines?'Đã quy đổi: ':'Tổng: ')+totalWeightKg.toLocaleString('vi-VN',{maximumFractionDigits:3})+' kg'))),
       (showShiftWeight||showFamilyWeight)&&unknownWeightLines>0&&h('small',{className:'production-weight-warning',role:'status'},unknownWeightLines+' dòng chưa có khối lượng quy đổi. Cần khai báo kg/đơn vị trong danh mục sản phẩm để tính đủ tổng.'),
       ...v997Content,

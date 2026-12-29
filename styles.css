@@ -2941,3 +2941,27 @@ button.delivery-group-toggle{display:inline-flex;align-items:center;justify-cont
 .prod-v997-family .fam{display:inline-block;margin-right:22px;white-space:nowrap}
 .prod-v997-family .fam b{color:var(--pri3);font-variant-numeric:tabular-nums}
 @media(max-width:600px){.production-scope-right{margin-left:0;justify-content:flex-start}.production-scope-right .production-scope-weight{padding-left:10px}.prod-v997-family .fam{margin-right:12px}}
+
+/* V1051: điện thoại — bảng tổng hợp SX cả ca vừa màn hình (thấy đủ cột Cần SX, dòng TỔNG); tổng 3 loại + Tổng chung một khung */
+@media(max-width:600px){
+  .prod-v997-block{overflow-x:auto}
+  .production-summary-main .prod-v997-table.prod-v997-grid{table-layout:fixed!important;width:100%!important;min-width:0}
+  .production-summary-main .prod-v997-grid col.c-sp{width:24%}
+  .production-summary-main .prod-v997-grid.narrow col.c-sp{width:16%}
+  .production-summary-main .prod-v997-grid th,.production-summary-main .prod-v997-grid td{width:auto!important;font-size:12.5px!important;padding:7px 2px!important;letter-spacing:-.2px}
+  .production-summary-main .prod-v997-grid tbody td{padding-top:9px!important;padding-bottom:9px!important}
+  .production-summary-main .prod-v997-grid td.n{text-align:right!important;white-space:nowrap;overflow:hidden;text-overflow:clip}
+  .production-summary-main .prod-v997-grid td.p,.production-summary-main .prod-v997-grid th.l{font-size:12px!important;white-space:normal;word-break:break-word;padding-left:4px!important}
+  .production-summary-main .prod-v997-grid .prod-v997-cols th{font-size:11px!important;white-space:normal;line-height:1.15}
+  .production-summary-main .prod-v997-grid.narrow th,.production-summary-main .prod-v997-grid.narrow td{font-size:10.5px!important;padding-left:1px!important;padding-right:1px!important;letter-spacing:-.3px}
+  .production-summary-main .prod-v997-grid.narrow td.p{font-size:10.5px!important;padding-left:3px!important}
+  .production-summary-main .prod-v997-grid.narrow .prod-v997-cols th{font-size:10px!important}
+  .production-summary-main .prod-v997-grid .prod-v997-title th{font-size:13px!important;padding:7px 8px!important}
+  .production-summary-main .prod-v997-grid thead tr.prod-v997-family th{font-size:12.5px!important;padding:6px 8px!important;white-space:normal;line-height:1.4}
+  .prod-v997-family .lbl{margin-right:6px}
+  .prod-v997-family .fam{margin-right:6px}
+  .production-scope-right{flex-basis:100%;margin-left:0;justify-content:flex-start;gap:4px 12px;padding:6px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg2)}
+  .production-family-weights.production-family-inline{padding:0;border:0;background:none;gap:4px 10px;font-size:13px}
+  .production-scope-right .production-scope-weight{font-size:14px}
+  .production-scope-right .production-scope-weight{margin-left:auto;padding-left:10px}
+}
