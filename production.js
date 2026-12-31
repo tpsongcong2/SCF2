@@ -654,6 +654,17 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
     const groupRules=rules.filter(rule=>list.some(row=>String(row.shift)===String(rule.id)));
     const productKeys=[...new Map(list.map(row=>[String(row.productId)+'|'+String(row.unit||'').toLowerCase(),row])).entries()].sort((a,b)=>sortByProdOrder(a[1],b[1]));
     const cell=(rows,fn)=>rows.reduce((sum,row)=>sum+(numFmt(fn(row))||0),0);
+    // V1054: cột Tồn hiện đúng số tồn đã nhập (vd 70 kg), không bị giới hạn bằng SL đặt. Cần SX vẫn = Đặt − Tồn (tối thiểu 0).
+    const actualStock=productRows=>{
+      const known=productRows.filter(row=>row.stockMetrics?.available!==undefined&&row.stockMetrics?.available!==null);
+      if(!known.length)return cell(productRows,v997Stock);
+      const top=known.reduce((best,row)=>numFmt(row.stockMetrics.available)>numFmt(best.stockMetrics.available)?row:best,known[0]);
+      const available=numFmt(top.stockMetrics.available);
+      if(!top.display?.pac)return available;
+      const factor=numFmt(top.qtyProd)>0&&top.display.qty!==null&&top.display.qty!==undefined?numFmt(top.display.qty)/numFmt(top.qtyProd):null;
+      return factor===null?cell(productRows,v997Stock):Number((available*factor).toFixed(6));
+    };
+    const productStockTotal=()=>productKeys.reduce((sum,[key])=>sum+actualStock(list.filter(row=>String(row.productId)+'|'+String(row.unit||'').toLowerCase()===key)),0);
     const narrow=groupRules.length>3;
     return h('div',{key:'grp-'+groupName,className:'prod-v997-block'},h('table',{className:'prod-v997-table prod-v997-grid'+(narrow?' narrow':''),style:{'--ncols':groupRules.length+3}},
       // V1051: cột cố định (SP + các ca + Tổng + Tồn + Cần SX) để điện thoại thấy đủ cột Cần SX và dòng TỔNG.
@@ -670,7 +681,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
         const openKey='v997g|'+groupName+'|'+key,open=openOrderRows.has(openKey);
         const out=[h('tr',{key,className:'prod-v997-row'+(isBanhCuon(sample.productName)?' yellow':'')+(open?' open':'')},h('td',{className:'p',role:'button',tabIndex:0,'aria-expanded':open,onClick:()=>toggleOrderRow(openKey)},scfProductionShortProductName(sample.productName),h('span',{className:'chev','aria-hidden':true},open?' ▲':' ▼')),
           groupRules.map(rule=>{const value=cell(productRows.filter(row=>String(row.shift)===String(rule.id)),v997Qty);return h('td',{key:rule.id,className:'n'+(value?'':' z')},v997Num(value));}),
-          h('td',{className:'n sum'},v997Num(cell(productRows,v997Qty))),h('td',{className:'n st'},v997Num(cell(productRows,v997Stock))),h('td',{className:'n need'},v997Num(cell(productRows,v997Need))))];
+          h('td',{className:'n sum'},v997Num(cell(productRows,v997Qty))),h('td',{className:'n st'},v997Num(actualStock(productRows))),h('td',{className:'n need'},v997Num(cell(productRows,v997Need))))];
         if(open)out.push(h('tr',{key:key+'|d',className:'prod-v997-detail'},h('td',{colSpan:groupRules.length+4},
           groupRules.map(rule=>{const parts=productRows.filter(row=>String(row.shift)===String(rule.id));if(!parts.length)return null;
             return h('div',{key:rule.id,className:'prod-v997-gpart '+v997Area(rule)},h('small',{className:'prod-v997-part'},scfProductionShortShiftName(rule.name)+' · Đặt '+v997Num(cell(parts,v997Qty))+parts.map(part=>part.display?.pac?' · '+v997Num(part.qtyProd)+' PAC':part.pack?' · '+(part.fullCodes||0)+' mã chẵn'+(v997OddCount(part)?' + '+v997OddCount(part)+' lẻ':''):'').join('')),
@@ -679,7 +690,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
           }))));
         return out;
       })),
-      showTotalRow&&h('tfoot',null,h('tr',null,h('td',null,'TỔNG'),groupRules.map(rule=>h('td',{key:rule.id,className:'n'},v997Num(cell(list.filter(row=>String(row.shift)===String(rule.id)),v997Qty)))),h('td',{className:'n'},v997Num(cell(list,v997Qty))),h('td',{className:'n'},v997Num(cell(list,v997Stock))),h('td',{className:'n'},v997Num(cell(list,v997Need)))))));
+      showTotalRow&&h('tfoot',null,h('tr',null,h('td',null,'TỔNG'),groupRules.map(rule=>h('td',{key:rule.id,className:'n'},v997Num(cell(list.filter(row=>String(row.shift)===String(rule.id)),v997Qty)))),h('td',{className:'n'},v997Num(cell(list,v997Qty))),h('td',{className:'n'},v997Num(productStockTotal())),h('td',{className:'n'},v997Num(cell(list,v997Need)))))));
   };
   const v997Groups=[...new Map(rows.map(row=>[String(row.shiftGroup||row.rule?.group||'Chưa xác định'),true])).keys()];
   /* V1003: bỏ qua ca không có đơn → bấm Ca tiếp là ra ngay số liệu ca kế tiếp có đơn */
@@ -739,7 +750,7 @@ function ProductionSummaryTab({orders,products,prodCats=[],prodShifts,prodShiftR
       (showShiftWeight||showFamilyWeight)&&unknownWeightLines>0&&h('small',{className:'production-weight-warning',role:'status'},unknownWeightLines+' dòng chưa có khối lượng quy đổi. Cần khai báo kg/đơn vị trong danh mục sản phẩm để tính đủ tổng.'),
       ...v997Content,
       tripGroupLabel&&h('small',{className:'production-mobile-footnote production-trip-group-note'},'Đang xem riêng nhóm '+tripGroupLabel+': chỉ tính đơn thuộc chuyến '+tripGroupLabel+' (đơn chưa xếp chuyến tính theo khu vực địa điểm). Tồn được trừ vào nhóm đang xem.'),
-      h('small',{className:'production-mobile-footnote'},'SL cần SX = SL đặt − Tồn sử dụng (tối thiểu 0). Đêm lấy tồn 1h. Chiều lấy tồn 9h; sau 13h, nếu đã cập nhật thì thay bằng tồn 13h cùng ngày. Không cộng tồn 9h và 13h. Phân bổ cho Sớm trước, Muộn chỉ dùng phần còn lại. Mã lẻ tính từng dòng đơn.')
+      h('small',{className:'production-mobile-footnote'},'Tồn = số tồn đã nhập. SL cần SX = SL đặt − Tồn (tối thiểu 0). Đêm lấy tồn 1h. Chiều lấy tồn 9h; sau 13h, nếu đã cập nhật thì thay bằng tồn 13h cùng ngày. Không cộng tồn 9h và 13h. Phân bổ cho Sớm trước, Muộn chỉ dùng phần còn lại. Mã lẻ tính từng dòng đơn.')
     ),
     rows.length===0?h('div',{style:{textAlign:'center',padding:'3rem',color:'var(--tx2)',background:'#fff',borderRadius:'var(--rl)',border:'.5px solid var(--bd)'}},
       h('i',{className:'ti ti-clipboard-x',style:{fontSize:56,display:'block',marginBottom:'1rem',color:'var(--pri2)'}}),
