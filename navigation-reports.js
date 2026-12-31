@@ -195,6 +195,7 @@ function goodsPurchasePaymentSummary(order){
 function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,prodCats,cu,setPage,mode='material'}) {
   const [modal,sm]=useState(null); const [edit,se]=useState(null); const [q,sq]=useState('');
   const [paymentOrderId,setPaymentOrderId]=useState('');
+  const [historyOrderId,setHistoryOrderId]=useState('');
   const [paymentEditId,setPaymentEditId]=useState('');
   const [paymentForm,setPaymentForm]=useState({date:isoDate(),amount:'',method:'bank',reference:'',note:''});
   const [filterDay,setFilterDay]=useState(''); const [filterMonth,setFilterMonth]=useState(''); const [filterNcc,setFilterNcc]=useState('');
@@ -305,8 +306,10 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
         lines:[{id:uid(),itemId:itemMatch?(itemPrefix+itemMatch.id):'',name:itemMatch?itemMatch.name:itemName,unit:r['ĐVT']||r['itemUnit']||itemMatch?.unit||'',qty,price,vatPercent,vatAmount,amountAfterTax,note:r['Ghi chú dòng']||r['lineNote']||''}],
         createdAt:fmtDT(),
         createdBy:cu.name,
+        createdById:String(cu.id||''),
         updatedAt:fmtDT(),
-        updatedBy:cu.name
+        updatedBy:cu.name,
+        history:[{id:'LS'+uid(),at:fmtDT(),atIso:new Date().toISOString(),by:cu.name,byId:String(cu.id||''),action:'Nhập từ Excel',changes:['NCC: '+(nccName||'—'),(itemMatch?itemMatch.name:itemName)+': '+qty+' × '+price+'đ']}]
       };
     }).filter(x=>x.nccName||x.lines[0].name||x.orderDate);
     if(!mapped.length){window.showToast('File chưa có dòng đơn mua hợp lệ.','warn');return;}
@@ -347,6 +350,20 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
       setPaymentEditId('');window.showToast('Đã hủy phiếu chi.','success');
     });
   };
+  // V1055: lịch sử nhập / sửa đơn mua (ai tạo, ai sửa, sửa gì).
+  const purchaseStatusText=v=>({draft:'Nháp',ordered:'Đã đặt',received:'Đã nhận',cancelled:'Đã hủy'}[v]||v||'—');
+  const purchaseLineText=l=>(l.name||'—')+': '+(Number(l.qty)||0).toLocaleString('vi-VN')+(l.unit?' '+l.unit:'')+' × '+(Number(l.price)||0).toLocaleString('vi-VN')+'đ'+(vatRate(l.vatPercent)?' · VAT '+vatRate(l.vatPercent)+'%':'');
+  const purchaseChanges=(before,after)=>{
+    const out=[],d=v=>fmtPurchaseDate(v)||'—',field=(label,a,b,fmt=x=>String(x||'—'))=>{if(String(a||'')!==String(b||''))out.push(label+': '+fmt(a)+' → '+fmt(b));};
+    field('NCC',before.nccName,after.nccName);field('Ngày nhập',toIsoDate(before.orderDate),toIsoDate(after.orderDate),d);
+    field('Trạng thái',before.status,after.status,purchaseStatusText);field('Ngày nhận',toIsoDate(before.receivedDate),toIsoDate(after.receivedDate),d);
+    field('Giờ nhận',before.receivedTime,after.receivedTime);field('Số hóa đơn',before.invoiceNo,after.invoiceNo);field('Ghi chú',before.note,after.note);
+    const key=l=>String(l.id||''),old=new Map((before.lines||[]).map(l=>[key(l),l]));
+    (after.lines||[]).forEach(l=>{const o=old.get(key(l));if(!o){out.push('Thêm: '+purchaseLineText(l));return;}old.delete(key(l));const a=purchaseLineText(o),b=purchaseLineText(l);if(a!==b)out.push('Sửa: '+a+' → '+b);});
+    old.forEach(l=>out.push('Bỏ: '+purchaseLineText(l)));
+    return out;
+  };
+  const purchaseHistoryEntry=(action,changes)=>({id:'LS'+uid(),at:fmtDT(),atIso:new Date().toISOString(),by:cu.name,byId:String(cu.id||''),action,changes});
   const saveForm=()=>{
     if(!form.nccId){window.showToast('Chọn NCC!','warn');return;}
     const cleanLines=(form.lines||[]).map(l=>{
@@ -364,10 +381,12 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
         window.showToast('Đơn đã có phiếu chi: không đổi NCC, bỏ xác nhận nhận hàng/hóa đơn hoặc giảm tổng tiền dưới số đã trả.','warn');return;
       }
     }
-    if(edit)setPurchases(p=>p.map(x=>x.id===edit.id?{...x,...data}:x));
-    else{
+    if(edit){
+      const changes=purchaseChanges(edit,data);
+      setPurchases(p=>p.map(x=>x.id===edit.id?{...x,...data,history:[...(x.history||[]),...(changes.length?[purchaseHistoryEntry('Sửa đơn',changes)]:[])]}:x));
+    }else{
       const id=(isGoods?'DMHH':'DM')+String(seq++).toString().padStart(4,'0');
-      setPurchases(p=>[...p,{...data,status:data.status||'draft',id,createdAt:fmtDate(),createdBy:cu.name}]);
+      setPurchases(p=>[...p,{...data,status:data.status||'draft',id,createdAt:fmtDT(),createdBy:cu.name,createdById:String(cu.id||''),history:[purchaseHistoryEntry('Tạo đơn',[('NCC: '+(data.nccName||'—')),...data.lines.map(purchaseLineText)])]}]);
     }
     sm(null);se(null);
   };
@@ -468,6 +487,7 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
           ),
           h('div',{className:'mobile-data-actions'},
             isGoods&&h('button',{className:'bi',title:'Công nợ & phiếu chi',onClick:()=>openPaymentOrder(o)},h('i',{className:'ti ti-receipt-2',style:{fontSize:16}})),
+            h('button',{className:'bi',title:'Lịch sử nhập / sửa đơn','aria-label':'Lịch sử đơn '+o.id,onClick:()=>setHistoryOrderId(o.id)},h('i',{className:'ti ti-history',style:{fontSize:15}})),
             h('button',{className:'bi',onClick:()=>openEdit(o)},h('i',{className:'ti ti-edit',style:{fontSize:15}})),
             h('button',{className:'bi',onClick:()=>del(o.id),style:{color:'#A32D2D'}},h('i',{className:'ti ti-trash',style:{fontSize:15}}))
           )
@@ -488,6 +508,7 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
         isGoods&&r.isFirst&&h('td',{rowSpan:r.rowCount},goodsPurchasePaymentSummary(r.source).eligible?h('b',null,goodsPurchasePaymentSummary(r.source).remaining.toLocaleString('vi-VN')+'đ'):'Chưa phát sinh'),
         r.isFirst&&h('td',{rowSpan:r.rowCount},h('div',{style:{display:'flex',gap:2}},
           isGoods&&h('button',{className:'bi',title:'Công nợ & phiếu chi',onClick:()=>openPaymentOrder(r.source)},h('i',{className:'ti ti-receipt-2',style:{fontSize:15}})),
+          h('button',{className:'bi',title:'Lịch sử nhập / sửa đơn','aria-label':'Lịch sử đơn '+r.id,onClick:()=>setHistoryOrderId(r.id)},h('i',{className:'ti ti-history',style:{fontSize:15}})),
           h('button',{className:'bi',onClick:()=>openEdit(r.source)},h('i',{className:'ti ti-edit',style:{fontSize:15}})),
           h('button',{className:'bi',onClick:()=>del(r.id),style:{color:'#A32D2D'}},h('i',{className:'ti ti-trash',style:{fontSize:15}}))
         ))
@@ -531,6 +552,17 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
       h('div',{style:{fontSize:12,color:'var(--tx2)',marginBottom:8}},'Một đơn có thể có nhiều dòng '+itemLabelLower+'.'),
       h(Row,null,h('button',{onClick:()=>{sm(null);se(null);}},'Hủy'),h('button',{className:'bp',onClick:saveForm,style:{padding:'8px 20px'}},h('i',{className:'ti ti-device-floppy',style:{fontSize:14}}),'Lưu đơn mua'))
     ),
+    (()=>{const order=historyOrderId&&(purchases||[]).find(x=>x.id===historyOrderId);if(!order)return null;
+      const entries=[...(order.history||[])].reverse();
+      const fallback=[order.updatedAt&&(String(order.updatedBy||'')!==String(order.createdBy||'')||String(order.updatedAt).slice(0,10)!==String(order.createdAt||'').slice(0,10))?{id:'u',at:order.updatedAt,by:order.updatedBy,action:'Sửa gần nhất',changes:[]}:null,(order.createdBy||order.createdAt)?{id:'c',at:order.createdAt,by:order.createdBy,action:'Tạo đơn',changes:[]}:null].filter(Boolean);
+      const shown=entries.length?entries:fallback;
+      return h(Modal,{title:'Lịch sử đơn mua · '+order.id,onClose:()=>setHistoryOrderId('')},
+        h('div',{style:{fontSize:13,color:'var(--tx2)',marginBottom:10}},(order.nccName||'—')+' · Ngày nhập '+(fmtPurchaseDate(order.orderDate)||'—')),
+        !entries.length&&h('div',{style:{fontSize:12,color:'var(--tx2)',marginBottom:8}},'Đơn tạo trước bản V1055 nên chỉ có người tạo / người sửa gần nhất.'),
+        shown.length?h('div',{style:{display:'grid',gap:8}},shown.map(item=>h('div',{key:item.id||item.at,style:{border:'1px solid var(--bd)',borderRadius:8,padding:'8px 10px',background:'#fff'}},
+          h('div',{style:{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}},h('b',null,item.action||'Cập nhật'),h('span',{style:{fontSize:12,color:'var(--tx2)'}},(item.at||'—')+' · '+(item.by||'—'))),
+          (item.changes||[]).length>0&&h('ul',{style:{margin:'6px 0 0',paddingLeft:18,fontSize:12.5}},item.changes.map((c,i)=>h('li',{key:i},c)))))):h('div',{className:'empty-st'},'Chưa có lịch sử.'));
+    })(),
     isGoods&&modal==='payment'&&paymentOrder&&h(Modal,{title:'Công nợ & thanh toán · '+paymentOrder.id,lg:true,onClose:()=>sm(null)},
       h('div',{style:{marginBottom:12}},h('b',null,paymentOrder.nccName||'—'),paymentOrder.invoiceNo?' · Hóa đơn '+paymentOrder.invoiceNo:'', ' · '+fmtPurchaseDate(paymentOrder.orderDate)),
       h('div',{className:'g3',style:{marginBottom:12}},
