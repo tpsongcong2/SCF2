@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1056';
+const SCF_BUILD_VERSION='V1058';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -281,7 +281,7 @@ function scfLoadOptionalScript(name,url,failMessage='Chưa tải được công 
 // Sửa một tệp dưới đây thì tăng ?v= tại đây (không còn trong index.html; sw.js vẫn lưu sẵn để dùng khi mất mạng).
 // V921: đơn giải trình tải ngầm khi mở trang chấm công (trang hiện ngay, không chờ).
 const SCF_ATTENDANCE_REQUESTS_SCRIPT='./attendance-requests.js?v=925';
-const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=1042'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=1056'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=1017'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
+const SCF_LAZY_SCRIPT_FILES={'attendance-closing.js':['AttendanceClosingTab','./attendance-closing.js?v=925'],'work-schedule.js':['WorkScheduleTab','./work-schedule.js?v=923'],'attendance-today.js':['AttendanceTodayTab','./attendance-today.js?v=923'],'work-rules.js':['WorkRulesTab','./work-rules.js?v=1042'],'navigation-reports.js':['SalesReportTab','./navigation-reports.js?v=1058'],'organization.js':['CustomersTab','./organization.js?v=568'],'order-detail.js':['OrderDetailListTab','./order-detail.js?v=1017'],'production-closing.js':['ProductionReportTab','./production-closing.js?v=593'],'production-recipes.js':['ProductionRecipesTab','./production-recipes.js?v=590'],'attp-audit.js':['CustomerAuditList','./attp-audit.js?v=860'],'attp-documents.js':['ATTPDocumentsTab','./attp-documents.js?v=860'],'personnel.js':['PersonnelInformationTab','./personnel.js?v=638'],'user-guide.js':['UserGuideTab','./user-guide.js?v=645'],'notifications.js':['NotificationsTab','./notifications.js?v=924'],'driver-print-history.js':['DriverPrintHistoryTab','./driver-print-history.js?v=908']};
 const SCF_LAZY_PAGE_SCRIPTS={attendance_closing:['attendance-closing.js'],work_schedule:['work-schedule.js'],attendance_today:['attendance-today.js'],workrules:['work-rules.js'],driverprintlog:['driver-print-history.js'],attp_audit:['attp-audit.js','attp-documents.js'],attp_claims:['attp-audit.js','attp-documents.js'],attp_process:['attp-audit.js','attp-documents.js'],attp_standards:['attp-audit.js','attp-documents.js'],attp_daily:['attp-audit.js','attp-documents.js'],attp_legal:['attp-audit.js','attp-documents.js'],personnel:['personnel.js'],depts:['organization.js'],customers:['organization.js'],areas:['organization.js'],workcats:['organization.js'],tasks:['organization.js'],notifications:['notifications.js'],userguide:['user-guide.js'],nccs:['navigation-reports.js'],nccgoods:['navigation-reports.js'],purchaseorders:['navigation-reports.js'],purchasegoods:['navigation-reports.js'],fuelpurchases:['navigation-reports.js'],fuelreport:['navigation-reports.js'],purchasereport:['navigation-reports.js'],maintreport:['navigation-reports.js'],materialusage:['navigation-reports.js'],powderdebtreport:['navigation-reports.js'],orderdetail:['order-detail.js'],salesreport:['navigation-reports.js'],marketsales:['navigation-reports.js'],invoicereport:['navigation-reports.js'],prodreport:['production-closing.js'],prodbom:['production-recipes.js'],prodsummary:['production-closing.js'],syncreport:['navigation-reports.js'],dbusage:['navigation-reports.js'],split:['navigation-reports.js','production-closing.js']};
 async function scfLoadPageScripts(page){
   // Nạp tuần tự theo thứ tự cũ trong index.html (attp-audit trước attp-documents).
@@ -1042,6 +1042,36 @@ function App(){
     window.scfSyncNow=refresh;
     return()=>{stopped=true;clearInterval(tm);document.removeEventListener('visibilitychange',refresh);if(window.scfSyncNow===refresh)delete window.scfSyncNow;};
   },[loading,bootError,cu?.id,page,pageReady,productionPreviewOpen]);
+
+  /* ── V1057: đơn bán có hàng hóa vừa lưu/sửa/hủy trên máy này → nhờ máy chủ tạo/sửa đơn mua nháp theo phần thiếu ── */
+  const goodsAutoSigRef=React.useRef(null),goodsAutoTimerRef=React.useRef(0);
+  useEffect(()=>{
+    if(loading||!cu||isFaceMask||typeof invokeScfAuth!=='function'||typeof isGoodsProduct!=='function')return;
+    const goodsIds=new Set((products||[]).filter(p=>isGoodsProduct(p,prodCats||[])).map(p=>String(p.id)));
+    if(!goodsIds.size)return;
+    const cut=(()=>{const d=new Date(Date.now()-86400000);return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();})();
+    const dayKey=v=>{const m=String(v||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?Number(m[3])*10000+Number(m[2])*100+Number(m[1]):0;};
+    const sig=new Map();
+    for(const o of allOrders||[]){
+      if(dayKey(o?.deliveryDate)<cut)continue;
+      const lines=(o.lines||[]).filter(l=>goodsIds.has(String(l.productId)));if(!lines.length)continue;
+      sig.set(String(o.id),{by:String(o.updatedBy||o.createdBy||''),s:JSON.stringify([o.status||'',o.tripId||'',o.deliveryDate||'',lines.map(l=>[l.productId,l.qtyProd,l.purchasePrice||0])])});
+    }
+    const prev=goodsAutoSigRef.current;goodsAutoSigRef.current=sig;
+    if(!prev)return;
+    const mine=name=>!!name&&name===String(cu.name||'');
+    let trigger=false;
+    for(const [id,item] of sig){const old=prev.get(id);if((!old||old.s!==item.s)&&mine(item.by)){trigger=true;break;}}
+    if(!trigger)for(const [id,old] of prev)if(!sig.has(id)&&mine(old.by)){trigger=true;break;}
+    if(!trigger)return;
+    clearTimeout(goodsAutoTimerRef.current);
+    goodsAutoTimerRef.current=setTimeout(async()=>{
+      try{const {data}=await invokeScfAuth({body:{action:'goods_auto_purchase',operation:'sync'}},45000);
+        const r=data?.sync;if(r?.enabled&&(r.created||r.updated||r.cancelled)){window.scfSyncNow?.();if(r.created)window.showToast?.('Đã tự tạo '+r.created+' đơn mua hàng hóa nháp cho phần thiếu kho.','info',6000);}
+      }catch(error){console.warn('Tự động mua hàng hóa chưa chạy được:',error?.message||error);}
+    },12000);
+  },[loading,cu?.id,isFaceMask,allOrders,products,prodCats]);
+  useEffect(()=>()=>clearTimeout(goodsAutoTimerRef.current),[]);
 
   /* ── TẠO CHUYẾN TRƯỚC 3 NGÀY VÀ TỰ XẾP ĐƠN PHÙ HỢP ── */
   useEffect(()=>{

@@ -192,6 +192,55 @@ function goodsPurchasePaymentSummary(order){
   const paid=goodsPurchaseConfirmedPayments(order).reduce((sum,payment)=>sum+(Number(payment.amount)||0),0);
   return {total,paid,remaining:Math.max(0,total-paid),eligible:goodsPurchaseIsPayable(order)};
 }
+// V1057: tự tạo đơn mua hàng hóa NHÁP đúng phần thiếu kho của đơn bán (máy chủ tính; Admin/Kế toán bật/tắt, chọn NCC mặc định).
+function GoodsAutoPurchasePanel({goods,nccs}){
+  const [open,setOpen]=useState(false),[state,setState]=useState(null),[draft,setDraft]=useState(null),[busy,setBusy]=useState(''),[error,setError]=useState(''),[find,setFind]=useState('');
+  const call=async(operation,extra={})=>{
+    const {data,error:err}=await invokeScfAuth({body:{action:'goods_auto_purchase',operation,...extra}},60000);
+    if(err||!data?.ok)throw Error(data?.error||err?.message||'Máy chủ chưa hỗ trợ tự động mua hàng hóa (cần dán scf-auth bản mới).');
+    return data;
+  };
+  const reload=async()=>{setError('');try{const data=await call('load');setState(data);setDraft({enabled:data.settings?.enabled===true,suppliers:{...(data.settings?.suppliers||{})}});}catch(e){setError(e.message);}};
+  useEffect(()=>{if(typeof invokeScfAuth==='function')reload();},[]);
+  const settings=state?.settings||{},last=settings.lastRun,canEdit=!!state?.canEdit;
+  const run=async(kind)=>{
+    setBusy(kind);setError('');
+    try{
+      const data=kind==='save'?await call('save_settings',{settings:draft}):await call('sync');
+      const r=data.sync||{};
+      window.showToast(r.enabled===false?'Đã lưu. Tự động mua đang TẮT.':'Đồng bộ xong: tạo '+(r.created||0)+', sửa '+(r.updated||0)+', hủy '+(r.cancelled||0)+' đơn mua nháp.','success',6000);
+      window.scfSyncNow?.();await reload();
+    }catch(e){setError(e.message);}finally{setBusy('');}
+  };
+  const nccName=id=>(nccs||[]).find(n=>String(n.id)===String(id))?.name||'';
+  const mapped=goods.filter(g=>draft?.suppliers?.[g.id]).length;
+  const findKey=normalizeLookupText(find||'');
+  const shownGoods=goods.filter(g=>!findKey||normalizeLookupText(g.name).includes(findKey)).sort((a,b)=>(draft?.suppliers?.[b.id]?1:0)-(draft?.suppliers?.[a.id]?1:0)||a.name.localeCompare(b.name,'vi')).slice(0,findKey?200:60);
+  return h('div',{className:'card',style:{marginBottom:'1rem',padding:'12px 14px'}},
+    h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}},
+      h('div',null,h('b',null,h('i',{className:'ti ti-robot',style:{marginRight:6}}),'Tự động tạo đơn mua từ đơn bán'),
+        h('span',{style:{marginLeft:10,fontSize:12,padding:'2px 8px',borderRadius:10,background:settings.enabled?'#e8f5ee':'#f3f3f3',color:settings.enabled?'#1e6b47':'#666',fontWeight:600}},settings.enabled?'ĐANG BẬT':'ĐANG TẮT'),
+        h('div',{style:{fontSize:12,color:'var(--tx2)',marginTop:4}},'Đơn bán có hàng hóa mà kho không đủ → tự tạo đơn mua NHÁP đúng phần thiếu (NCC mặc định). Muốn mua nhiều hơn thì sửa đơn mua nháp; đơn đã sửa không tự đổi nữa.')),
+      h('div',{style:{display:'flex',gap:6}},
+        h('button',{type:'button',disabled:!!busy||!settings.enabled,onClick:()=>run('sync'),title:'Tính lại ngay theo tồn kho và đơn bán hiện tại'},h('i',{className:busy==='sync'?'ti ti-loader-2':'ti ti-refresh'}),' Đồng bộ ngay'),
+        h('button',{type:'button','aria-expanded':open,onClick:()=>setOpen(v=>!v)},h('i',{className:open?'ti ti-chevron-up':'ti ti-settings'}),open?' Đóng':' Cài đặt'))),
+    last&&h('div',{style:{fontSize:12,color:'var(--tx2)',marginTop:6}},'Lần chạy gần nhất: '+new Date(last.at).toLocaleString('vi-VN')+' · tạo '+last.created+' · sửa '+last.updated+' · hủy '+last.cancelled,
+      (last.missingSupplier||[]).length>0&&h('div',{style:{color:'#b45309',marginTop:3}},'Thiếu hàng nhưng CHƯA chọn NCC mặc định: '+[...new Set(last.missingSupplier.map(m=>m.productName))].join(', '))),
+    error&&h('div',{role:'alert',style:{color:'#b91c1c',fontSize:12.5,marginTop:6}},error),
+    open&&draft&&h('div',{style:{marginTop:10,borderTop:'1px solid var(--bd)',paddingTop:10}},
+      h('label',{style:{display:'flex',alignItems:'center',gap:8,fontWeight:600,marginBottom:8}},h('input',{type:'checkbox',checked:!!draft.enabled,disabled:!canEdit,onChange:e=>setDraft(d=>({...d,enabled:e.target.checked})),style:{width:20,height:20}}),'Bật tự động tạo đơn mua'),
+      h('div',{style:{fontSize:12,color:'var(--tx2)',marginBottom:6}},'NCC mặc định cho từng hàng hóa ('+mapped+'/'+goods.length+' đã chọn). Chỉ hàng đã chọn NCC mới tự tạo đơn mua. Hàng có theo dõi kho 9h (vd QUẨY ĐÔI) tính theo tồn thật; hàng không theo dõi kho coi tồn = 0 (trừ đơn mua đang chờ nhận).'),
+      h('input',{type:'search',value:find,onChange:e=>setFind(e.target.value),placeholder:'Tìm hàng hóa để chọn NCC… (đang hiện hàng đã chọn NCC trước)','aria-label':'Tìm hàng hóa',style:{marginBottom:6,width:'100%'}}),
+      h('div',{className:'tw',style:{maxHeight:320,overflow:'auto'}},h('table',null,
+        h('thead',null,h('tr',null,h('th',null,'Hàng hóa'),h('th',null,'ĐVT'),h('th',null,'NCC mặc định'))),
+        h('tbody',null,shownGoods.map(g=>h('tr',{key:g.id},h('td',null,g.name),h('td',null,g.unit||''),
+          h('td',null,h('select',{value:draft.suppliers[g.id]||'',disabled:!canEdit,'aria-label':'NCC mặc định '+g.name,onChange:e=>{const v=e.target.value;setDraft(d=>({...d,suppliers:{...d.suppliers,[g.id]:v}}));}},
+            h('option',{value:''},'— Chưa chọn —'),(nccs||[]).map(n=>h('option',{key:n.id,value:n.id},n.name)),
+            draft.suppliers[g.id]&&!nccName(draft.suppliers[g.id])&&h('option',{value:draft.suppliers[g.id]},'(NCC đã xóa)')))))))),
+      canEdit?h('div',{style:{display:'flex',justifyContent:'flex-end',marginTop:8}},h('button',{type:'button',className:'bp',disabled:!!busy,onClick:()=>run('save')},h('i',{className:busy==='save'?'ti ti-loader-2':'ti ti-device-floppy'}),' Lưu cài đặt')):
+        h('div',{style:{fontSize:12,color:'var(--tx2)',marginTop:8}},'Chỉ Admin hoặc Kế toán được đổi cài đặt.'),
+      settings.updatedBy&&h('div',{style:{fontSize:11.5,color:'var(--tx2)',marginTop:6}},'Sửa cài đặt gần nhất: '+settings.updatedBy+(settings.updatedAt?' · '+new Date(settings.updatedAt).toLocaleString('vi-VN'):''))));
+}
 function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,prodCats,cu,setPage,mode='material'}) {
   const [modal,sm]=useState(null); const [edit,se]=useState(null); const [q,sq]=useState('');
   const [paymentOrderId,setPaymentOrderId]=useState('');
@@ -383,14 +432,18 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
     }
     if(edit){
       const changes=purchaseChanges(edit,data);
-      setPurchases(p=>p.map(x=>x.id===edit.id?{...x,...data,history:[...(x.history||[]),...(changes.length?[purchaseHistoryEntry('Sửa đơn',changes)]:[])]}:x));
+      // V1057: đơn mua tự động đã được người sửa → khóa, máy chủ không tự đổi số lượng nữa.
+      const lock=edit.autoSource==='sales_order'&&changes.length&&!edit.autoLocked;
+      setPurchases(p=>p.map(x=>x.id===edit.id?{...x,...data,...(lock?{autoLocked:true}:{}),history:[...(x.history||[]),...(changes.length?[purchaseHistoryEntry('Sửa đơn',lock?[...changes,'Đơn tự động → chuyển sang sửa tay (không tự đổi nữa)']:changes)]:[])]}:x));
     }else{
       const id=(isGoods?'DMHH':'DM')+String(seq++).toString().padStart(4,'0');
       setPurchases(p=>[...p,{...data,status:data.status||'draft',id,createdAt:fmtDT(),createdBy:cu.name,createdById:String(cu.id||''),history:[purchaseHistoryEntry('Tạo đơn',[('NCC: '+(data.nccName||'—')),...data.lines.map(purchaseLineText)])]}]);
     }
     sm(null);se(null);
   };
-  const del=id=>{if(isGoods&&(purchases.find(x=>x.id===id)?.supplierPayments||[]).length){window.showToast('Không thể xóa đơn đã có lịch sử phiếu chi.','warn');return;}window.scfConfirm('Bạn có chắc muốn xóa đơn mua này?','Xóa đơn mua',true).then(ok=>{if(ok){setPurchases(p=>p.filter(x=>x.id!==id));window.showToast('Đã xóa đơn mua','success');}});};
+  const del=id=>{if(isGoods&&(purchases.find(x=>x.id===id)?.supplierPayments||[]).length){window.showToast('Không thể xóa đơn đã có lịch sử phiếu chi.','warn');return;}
+    // V1057: đơn mua tự động không xóa hẳn (máy chủ sẽ tạo lại) → chuyển Đã hủy + khóa, giữ lịch sử.
+    if(purchases.find(x=>x.id===id)?.autoSource==='sales_order'){window.scfConfirm('Hủy đơn mua tự động này? Đơn sẽ chuyển Đã hủy và không tự tạo lại cho đơn bán này.','Hủy đơn mua tự động',true).then(ok=>{if(ok){setPurchases(p=>p.map(x=>x.id===id?{...x,status:'cancelled',autoLocked:true,autoCancelled:false,updatedAt:fmtDT(),updatedBy:cu.name,history:[...(x.history||[]),purchaseHistoryEntry('Hủy đơn',['Người dùng hủy đơn mua tự động'])]}:x));window.showToast('Đã hủy đơn mua tự động','success');}});return;}window.scfConfirm('Bạn có chắc muốn xóa đơn mua này?','Xóa đơn mua',true).then(ok=>{if(ok){setPurchases(p=>p.filter(x=>x.id!==id));window.showToast('Đã xóa đơn mua','success');}});};
   const normalizeFilterText=value=>String(value||'').trim().toLowerCase();
   const nccOptions=[...new Set([...(nccs||[]).map(n=>n.name),...(purchases||[]).map(p=>p.nccName)].filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'vi'));
   const list=purchases
@@ -457,6 +510,7 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
         h('button',{type:'button',onClick:()=>{sq('');setFilterDay('');setFilterMonth('');setFilterNcc('');},style:{height:38,alignSelf:'end'}},h('i',{className:'ti ti-filter-off',style:{fontSize:14}}),'Xóa lọc')
       )
     ),
+    isGoods&&h(GoodsAutoPurchasePanel,{goods:itemCatalog.map(p=>({id:String(p.id),name:p.name||'',unit:p.unit||''})).sort((a,b)=>a.name.localeCompare(b.name,'vi')),nccs}),
     isGoods&&h('div',{className:'g3',style:{marginBottom:'1rem'}},
       h('div',{className:'card'},'Phải trả theo đơn đã nhận / có hóa đơn',h('div',{style:{fontSize:18,fontWeight:700}},goodsDebtTotals.payable.toLocaleString('vi-VN')+'đ')),
       h('div',{className:'card'},'Đã chi có phiếu',h('div',{style:{fontSize:18,fontWeight:700}},goodsDebtTotals.paid.toLocaleString('vi-VN')+'đ')),
@@ -469,7 +523,7 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
         return h('div',{key:'m_'+o.id,className:'mobile-data-card'},
           h('div',{className:'mobile-data-head'},
             h('div',null,
-              h('div',{className:'mobile-data-title'},o.nccName||'—'),
+              h('div',{className:'mobile-data-title'},o.nccName||'—',o.autoSource==='sales_order'&&(x=>h('span',{title:'Đơn mua tự động từ đơn bán'+(x.autoFromPoint?' '+x.autoFromPoint:''),style:{marginLeft:6,fontSize:10.5,padding:'1px 6px',borderRadius:8,background:x.autoLocked?'#fff3e0':'#e8f5ee',color:x.autoLocked?'#9a5b00':'#1e6b47',fontWeight:700,verticalAlign:'middle'}},x.autoLocked?'TỰ ĐỘNG · ĐÃ SỬA':'TỰ ĐỘNG'))(o)),
               h('div',{className:'mobile-data-sub'},o.id||'—')
             ),
             h('div',{className:'mobile-data-sub'},fmtPurchaseDate(o.orderDate))
@@ -498,7 +552,7 @@ function PurchaseTab({purchases,setPurchases,nccs,setNCCs,materials,products,pro
       h('thead',null,h('tr',null,...['Ngày nhập','NCC',itemLabel,'Số lượng','Đơn giá','Thành tiền','VAT (%)','Thành tiền VAT',...(isGoods?['Công nợ']:[]),''].map(c=>h('th',{key:c,style:{position:'sticky',top:0,zIndex:3,background:'var(--bg2)',boxShadow:'0 1px 0 var(--bd)'}},c)))),
       h('tbody',null,tableRows.length?tableRows.map(r=>h('tr',{key:r.rowKey},
         r.isFirst&&h('td',{rowSpan:r.rowCount},fmtPurchaseDate(r.orderDate)),
-        r.isFirst&&h('td',{rowSpan:r.rowCount},h('div',{style:{fontWeight:500}},r.nccName||'—')),
+        r.isFirst&&h('td',{rowSpan:r.rowCount},h('div',{style:{fontWeight:500}},r.nccName||'—',r.source?.autoSource==='sales_order'&&(x=>h('span',{title:'Đơn mua tự động từ đơn bán'+(x.autoFromPoint?' '+x.autoFromPoint:''),style:{marginLeft:6,fontSize:10.5,padding:'1px 6px',borderRadius:8,background:x.autoLocked?'#fff3e0':'#e8f5ee',color:x.autoLocked?'#9a5b00':'#1e6b47',fontWeight:700,verticalAlign:'middle'}},x.autoLocked?'TỰ ĐỘNG · ĐÃ SỬA':'TỰ ĐỘNG'))(r.source))),
         h('td',null,r.lineName),
         h('td',null,(Number(r.lineQty)||0).toLocaleString('vi-VN')),
         h('td',null,(Number(r.linePrice)||0).toLocaleString('vi-VN')+'đ'),
