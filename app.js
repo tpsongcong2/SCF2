@@ -1,5 +1,5 @@
 /* ─── APP ROOT ─── */
-const SCF_BUILD_VERSION='V1058';
+const SCF_BUILD_VERSION='V1059';
 const PTITLES = {
   split:'Chia màn hình',
   driverprintlog:'Thông tin lái xe in đơn',
@@ -685,6 +685,16 @@ function App(){
     });
     return scfMergePeriodView(previous,planned,cu);
   });
+  // V1059: màn hình nhân viên không thấy đơn riêng (xem permissions.js). Lưu từ các màn hình đó giữ nguyên đơn bị ẩn, đúng vị trí cũ.
+  const setOrdersView=(value,planningTrips)=>setOrders(visible=>{
+    if(!visible.some(o=>scfOrderRestrictedForUser(o,cu)))return typeof value==='function'?value(visible):value;
+    const shown=visible.filter(o=>!scfOrderRestrictedForUser(o,cu));
+    const next=typeof value==='function'?value(shown):value;
+    const byId=new Map((next||[]).map(o=>[String(o.id),o])),used=new Set(),out=[];
+    for(const o of visible){const id=String(o.id);if(scfOrderRestrictedForUser(o,cu)){if(!byId.has(id))out.push(o);continue;}if(byId.has(id)&&!used.has(id)){out.push(byId.get(id));used.add(id);}}
+    for(const o of next||[]){const id=String(o.id);if(!used.has(id)&&!out.includes(o))out.push(o);}
+    return out;
+  },planningTrips);
   const saveAllTrips=mkSet('scf_trips',_stRaw);
   const setTrips=value=>saveAllTrips(previous=>scfMergePeriodView(previous,typeof value==='function'?value(previous.filter(item=>scfOrderInViewPeriod(item,cu))):value,cu));
   const setAutoTrips=valOrFn=>_stRaw(prev=>{
@@ -773,6 +783,7 @@ function App(){
   const cuPermissionKey=JSON.stringify(cu?.permissions||[]),cuMobilePermissionKey=JSON.stringify(cu?.mobilePermissions||{});
   const viewDays=orderHistoryDays(cu),viewToday=isoDate();
   const orders=React.useMemo(()=>allOrders.filter(item=>scfOrderInViewPeriod(item,cu)),[allOrders,cu?.id,viewDays,viewToday]);
+  const ordersView=React.useMemo(()=>scfOrdersVisibleTo(orders,cu),[orders,cu?.id,cu?.role]);
   const trips=React.useMemo(()=>allTrips.filter(item=>scfOrderInViewPeriod(item,cu)),[allTrips,cu?.id,viewDays,viewToday]);
   const cuAccessDepartments=employeeDepartments(cu);
   quickSummaryUserRef.current=cu;
@@ -1387,19 +1398,19 @@ function App(){
         canAccess(cu.role,'maint_machine',cu.permissions)&&page==='maint_machine'&&h(MaintenanceTab,{title:'Bảo dưỡng máy',icon:'ti-settings',assets,employees}),
         canAccess(cu.role,'shifts',cu.permissions)&&page==='shifts'&&h(ShiftsTab,{shifts,setShifts,employees,trips,setTrips,currentUser:cu,assets}),
         canAccess(cu.role,'quotes',cu.permissions)&&page==='quotes'&&h(QuotesTab,{quotes,setQuotes,customers,products,currentUser:cu}),
-        canAccess(cu.role,page,cu.permissions)&&['delivery','deliverymobile'].includes(page)&&h(DeliveryOrdersTab,{key:page,assets,highlightOrderOnHover:uiSettings.deliveryOrderHover!==false,orders,setOrders,financeDebts,setFinanceDebts,customers,setCustomers,products,prodCats,quotes,employees,currentUser:cu,trips,setTrips,company,prodShifts,prodShiftRules,shifts,menuHidden,setMenuHidden,printTemplateSettings,notify:addNotification,onViewOrderSummary:!isFaceMask&&canViewTripQuickSummary(cu)&&canMobileFeature(cu,'quick-summary')?()=>{window.dispatchEvent(new CustomEvent('scf-close-day-summary'));setQuickTripSummaryOpen(true);}:undefined,onViewProduction:canAccess(cu.role,'prodsummary',cu.permissions,cuAccessDepartments)&&(!window.matchMedia?.('(max-width:768px)')?.matches||canMobileFeature(cu,'prodsummary'))?()=>setProductionPreviewOpen(true):undefined}),
+        canAccess(cu.role,page,cu.permissions)&&['delivery','deliverymobile'].includes(page)&&h(DeliveryOrdersTab,{key:page,assets,highlightOrderOnHover:uiSettings.deliveryOrderHover!==false,orders:ordersView,setOrders:setOrdersView,financeDebts,setFinanceDebts,customers,setCustomers,products,prodCats,quotes,employees,currentUser:cu,trips,setTrips,company,prodShifts,prodShiftRules,shifts,menuHidden,setMenuHidden,printTemplateSettings,notify:addNotification,onViewOrderSummary:!isFaceMask&&canViewTripQuickSummary(cu)&&canMobileFeature(cu,'quick-summary')?()=>{window.dispatchEvent(new CustomEvent('scf-close-day-summary'));setQuickTripSummaryOpen(true);}:undefined,onViewProduction:canAccess(cu.role,'prodsummary',cu.permissions,cuAccessDepartments)&&(!window.matchMedia?.('(max-width:768px)')?.matches||canMobileFeature(cu,'prodsummary'))?()=>setProductionPreviewOpen(true):undefined}),
         canAccess(cu.role,'intem',cu.permissions)&&page==='intem'&&h(IntemTab,{products,company}),
         page==='trip-settings'&&canAccess(cu.role,'trip-settings',cu.permissions,cuAccessDepartments)&&h(DeliveryTripSettings,{uiSettings,setUiSettings,currentUser:cu,employees,setEmployees,shifts}),
-        page==='driver-preview'&&canAccess(cu.role,'driver-preview',cu.permissions,cuAccessDepartments)&&h(DriverMobilePreview,{currentUser:cu,employees,trips,orders,products,prodCats,customers,shifts,company}),
-        canAccess(cu.role,'trips',cu.permissions,cuAccessDepartments)&&page==='trips'&&h(TripsTab,{trips,setTrips,orders,setOrders,employees,shifts,prodShifts,customers,products,prodCats,quotes,financeDebts,setFinanceDebts,company,currentUser:cu,notify:addNotification,onWarehouseMerge:mergeWarehouseTrip,onBackToDriverReport:()=>setPage('workreport_lx')}),
+        page==='driver-preview'&&canAccess(cu.role,'driver-preview',cu.permissions,cuAccessDepartments)&&h(DriverMobilePreview,{currentUser:cu,employees,trips,orders:ordersView,products,prodCats,customers,shifts,company}),
+        canAccess(cu.role,'trips',cu.permissions,cuAccessDepartments)&&page==='trips'&&h(TripsTab,{trips,setTrips,orders:ordersView,setOrders:setOrdersView,employees,shifts,prodShifts,customers,products,prodCats,quotes,financeDebts,setFinanceDebts,company,currentUser:cu,notify:addNotification,onWarehouseMerge:mergeWarehouseTrip,onBackToDriverReport:()=>setPage('workreport_lx')}),
         canAccess(cu.role,'workrules',cu.permissions,cuAccessDepartments)&&page==='workrules'&&h(WorkRulesTab,{employees,trips,currentUser:cu}),
         canAccess(cu.role,'workreport_lx',cu.permissions,cuAccessDepartments)&&page==='workreport_lx'&&h(DriverTripWorkReportTab,{trips,setTrips,orders,products,customers,employees,currentUser:cu,onOpenTrips:()=>setPage('trips')}),
-        canAccess(cu.role,'orderdetail',cu.permissions)&&page==='orderdetail'&&h(OrderDetailListTab,{orders,setOrders,products,customers,shifts,trips,currentUser:cu,prodShifts,quotes,financeDebts,setFinanceDebts,menuHidden,setMenuHidden}),
-        canAccess(cu.role,'salesreport',cu.permissions)&&page==='salesreport'&&h(SalesReportTab,{orders,customers,products,shifts:prodShifts,quotes}),
-        canAccess(cu.role,'marketsales',cu.permissions)&&page==='marketsales'&&h(SalesDebtReportTab,{orders,setOrders,customers,products,quotes,trips,currentUser:cu}),
+        canAccess(cu.role,'orderdetail',cu.permissions)&&page==='orderdetail'&&h(OrderDetailListTab,{orders:ordersView,setOrders:setOrdersView,products,customers,shifts,trips,currentUser:cu,prodShifts,quotes,financeDebts,setFinanceDebts,menuHidden,setMenuHidden}),
+        canAccess(cu.role,'salesreport',cu.permissions)&&page==='salesreport'&&h(SalesReportTab,{orders:ordersView,customers,products,shifts:prodShifts,quotes}),
+        canAccess(cu.role,'marketsales',cu.permissions)&&page==='marketsales'&&h(SalesDebtReportTab,{orders:ordersView,setOrders:setOrdersView,customers,products,quotes,trips,currentUser:cu}),
         page==='driverprintlog'&&canAccess(cu.role,'driverprintlog',cu.permissions,cuAccessDepartments)&&h(DriverPrintHistoryTab,{currentUser:cu}),
-        (canAccess(cu.role,'invoicereport',cu.permissions)||scfDriverInvoiceReportAccess(cu))&&page==='invoicereport'&&h(InvoiceUploadReportTab,{orders,setOrders,currentUser:cu,customers,products,trips,setPage}),
-canAccess(cu.role,'cashflowreport',cu.permissions)&&page==='cashflowreport'&&h(FinanceReportTab,{entries:financeEntries,setEntries:setFinanceEntries,debts:financeDebts,setDebts:setFinanceDebts,openings:financeOpenings,setOpenings:setFinanceOpenings,customers,nccs,currentUser:cu,orders,products,quotes,purchases,goodsPurchases}),
+        (canAccess(cu.role,'invoicereport',cu.permissions)||scfDriverInvoiceReportAccess(cu))&&page==='invoicereport'&&h(InvoiceUploadReportTab,{orders:ordersView,setOrders:setOrdersView,currentUser:cu,customers,products,trips,setPage}),
+canAccess(cu.role,'cashflowreport',cu.permissions)&&page==='cashflowreport'&&h(FinanceReportTab,{entries:financeEntries,setEntries:setFinanceEntries,debts:financeDebts,setDebts:setFinanceDebts,openings:financeOpenings,setOpenings:setFinanceOpenings,customers,nccs,currentUser:cu,orders:ordersView,products,quotes,purchases,goodsPurchases}),
         canAccess(cu.role,'powdersales',cu.permissions)&&page==='powdersales'&&h(PowderSalesTab,{customers,trips,employees,setPage}),
         canAccess(cu.role,'prodsummary',cu.permissions)&&page==='prodsummary'&&h(ProductionSummaryTab,{orders,products,prodCats,prodShifts,prodShiftRules,prodActuals,setProdActuals,stock,currentUser:cu,onClosingWorkshopChange:setProductionClosingWorkshop,onOpenClosing:scope=>setProductionClosingScope({...scfClosingAutoScope(),...scope})}),
         canAccess(cu.role,'prodreport',cu.permissions)&&page==='prodreport'&&h(ProductionReportTab,{currentUser:cu}),

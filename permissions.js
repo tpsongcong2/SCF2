@@ -384,6 +384,17 @@ function scfOrderViewTodayUtc(now){
  const parts=formatter.formatToParts(now),part=key=>Number(parts.find(p=>p.type===key).value),utc=Date.UTC(part('year'),part('month')-1,part('day'));
  if(scfOrderViewDayCache.size>8)scfOrderViewDayCache.clear();scfOrderViewDayCache.set('formatter',formatter);scfOrderViewDayCache.set(minute,utc);return utc;
 }
+// V1059: đơn WELSTORY riêng — chỉ Admin thấy ở Đơn hàng, Chi tiết đơn, Chuyến giao/app lái xe, Công nợ, Doanh thu.
+// SEV1 (Yên Phong) giờ giao 7h, 8h; SEMV giờ giao 0h. Tổng hợp sản xuất vẫn tính đủ để xưởng làm hàng.
+const SCF_RESTRICTED_ORDER_RULES=[{point:'SEV1',hours:[7,8]},{point:'SEMV',hours:[0]}];
+function scfOrderRestrictedForUser(order,user){
+ if(!order||['admin','administrator'].includes(String(user?.role||'')))return false;
+ const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').toUpperCase().replace(/[^A-Z0-9]+/g,'');
+ if(!norm(order.customer||order.customerName).includes('WELSTORY'))return false;
+ const point=norm(order.pointName),m=String(order.deliveryTime||'').match(/^\s*(\d{1,2})\s*[:hH.]/),hour=m?Number(m[1]):NaN;
+ return SCF_RESTRICTED_ORDER_RULES.some(rule=>rule.point===point&&rule.hours.includes(hour));
+}
+function scfOrdersVisibleTo(orders,user){return (orders||[]).some(o=>scfOrderRestrictedForUser(o,user))?(orders||[]).filter(o=>!scfOrderRestrictedForUser(o,user)):(orders||[]);}
 function scfOrderInViewPeriod(order,user,now=new Date()){
  const days=orderHistoryDays(user);if(!days)return true;
  const cutoff=scfOrderViewTodayUtc(now)-(days-1)*86400000;
